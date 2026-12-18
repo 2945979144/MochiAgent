@@ -82,6 +82,8 @@ class AppRuntime private constructor(val appContext: Context) {
         val settings = repo.getSettings()
         return AppSnapshotDto(
             isNativeAndroid = true,
+            onboarded = repo.isOnboarded(),
+            hasCustomPin = repo.hasCustomPin(),
             persona = repo.getPersona(),
             affect = repo.getAffect(),
             room = repo.getRoom(),

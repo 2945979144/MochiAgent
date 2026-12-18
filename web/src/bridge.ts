@@ -17,6 +17,7 @@ import type {
   MessageDto,
   MochiEvent,
   Mood,
+  OnboardingPayload,
   OutfitId,
   OutfitItemDto,
   OverlayStateDto,
@@ -37,6 +38,7 @@ import type {
   TraceDto,
   TraceSpanDto,
 } from './types';
+import { getDefaultThemeByHour } from './utils';
 
 export interface SimulationRequest {
   overrideHour?: number;
@@ -84,6 +86,8 @@ interface MochiNativeInterface {
   requestNotificationPermission(): string;
   refreshPermissions(): string;
   resetDemoData(): string;
+  completeOnboarding?(payloadJson: string): string;
+  loadDemoArchive?(): string;
   exportTraces(): string;
   copyToClipboard(text: string): void;
   minimizeToHome(): void;
@@ -176,10 +180,10 @@ const MOCK_FOODS: FoodItemDto[] = [
 ];
 
 const MOCK_GIFTS: GiftItemDto[] = [
-  { id: 'teddy_bear', name: '泰迪小熊', image: 'gift_teddy.png', desc: '软乎乎的毛绒小熊，摆在左前方地毯', slot: 'left_rug' },
-  { id: 'lop_bunny', name: '垂耳兔玩偶', image: 'gift_bunny.png', desc: '垂着长耳朵的白兔，摆在右前方地毯', slot: 'right_rug' },
-  { id: 'retro_console', name: '复古掌机', image: 'gift_console.png', desc: '粉桃色怀旧掌机，随时陪你开黑', slot: 'left_front' },
-  { id: 'star_lamp', name: '星空夜灯', image: 'gift_lamp.png', desc: '暖金色小星星夜灯，深夜也不怕黑', slot: 'right_shelf' },
+  { id: 'teddy_bear', name: '泰迪小熊', image: 'gift_teddy.png', desc: '软乎乎的毛绒小熊，安安静静坐在床头边', slot: 'bedside' },
+  { id: 'lop_bunny', name: '垂耳兔玩偶', image: 'gift_bunny.png', desc: '垂着长耳朵的白兔，窝在窗台边晒暖光', slot: 'windowsill' },
+  { id: 'retro_console', name: '复古掌机', image: 'gift_console.png', desc: '粉桃色怀旧掌机，放在地毯角随时开玩', slot: 'rug_corner' },
+  { id: 'star_lamp', name: '星空夜灯', image: 'gift_lamp.png', desc: '暖金色小星星夜灯，摆在木书架上发着微光', slot: 'bookshelf' },
 ];
 
 const MOCK_OUTFITS: OutfitItemDto[] = [
@@ -398,6 +402,24 @@ function scoreMemory(mem: MemoryDto, query: string, currentValence: number, now:
   };
 }
 
+const WEB_ARCHIVE_STORAGE_KEY = 'mochi_web_archive_v3';
+
+function formatTodayDateStr(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+}
+
+function formatNowTimeStr(): string {
+  const d = new Date();
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+interface PersistedWebArchive {
+  state: AppSnapshotDto;
+  secrets: SecretDto[];
+  pin: string;
+}
+
 class MockMochiBackend {
   private state!: AppSnapshotDto;
   private secrets: SecretDto[] = [];
@@ -406,7 +428,49 @@ class MockMochiBackend {
   private scheduledHandles: number[] = [];
 
   constructor() {
-    this.reset(false);
+    if (!this.restoreFromStorage()) {
+      this.resetToFirstMeet(false);
+    }
+  }
+
+  private persist(): void {
+    try {
+      const payload: PersistedWebArchive = {
+        state: this.state,
+        secrets: this.secrets,
+        pin: this.pin,
+      };
+      localStorage.setItem(WEB_ARCHIVE_STORAGE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  private restoreFromStorage(): boolean {
+    try {
+      const raw = localStorage.getItem(WEB_ARCHIVE_STORAGE_KEY);
+      if (!raw) return false;
+      const parsed = JSON.parse(raw) as Partial<PersistedWebArchive>;
+      if (!parsed || !parsed.state || !parsed.state.persona || !parsed.state.room) return false;
+      const now = Date.now();
+      const presets = makePresets(now);
+      this.secrets = Array.isArray(parsed.secrets) ? parsed.secrets : [];
+      this.pin = typeof parsed.pin === 'string' && parsed.pin.length === 4 ? parsed.pin : '0000';
+      this.state = {
+        ...parsed.state,
+        isNativeAndroid: false,
+        settings: loadPersistedWebSettings(parsed.state.settings),
+        secretCount: this.secrets.length,
+        foods: MOCK_FOODS,
+        gifts: MOCK_GIFTS,
+        outfits: MOCK_OUTFITS,
+        themes: MOCK_THEMES,
+        personaPresets: presets,
+      };
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private clearTimers() {
@@ -429,9 +493,10 @@ class MockMochiBackend {
               ...this.state.room,
               timer: { ...t, active: false, paused: false, remainingSeconds: 0 },
             };
+            this.persist();
             dispatchEvent({ type: 'timer_tick', timer: this.state.room.timer });
             dispatchEvent({ type: 'room_updated', room: this.state.room });
-            dispatchEvent({ type: 'toast', message: `${t.label}完成啦！辛苦了~`, tone: 'success' });
+            dispatchEvent({ type: 'toast', message: `${t.label}完成啦，歇口气吧～`, tone: 'success' });
             this.clearTimers();
           } else {
             this.state.room = {
@@ -448,7 +513,233 @@ class MockMochiBackend {
     }
   }
 
-  reset(emit = true) {
+  resetToFirstMeet(emit = true) {
+    this.clearTimers();
+    const now = Date.now();
+    const presets = makePresets(now);
+    const defaultAmbience = getDefaultThemeByHour();
+    const todayStr = formatTodayDateStr();
+
+    this.secrets = [];
+    this.pin = '0000';
+
+    this.state = {
+      isNativeAndroid: false,
+      onboarded: false,
+      hasCustomPin: false,
+      persona: {
+        ...presets[0].persona,
+        name: '麻薯',
+        userNickname: '',
+        updatedAt: now,
+      },
+      affect: {
+        mood: 'sleepy',
+        valence: 0.25,
+        arousal: -0.05,
+        affinity: 12,
+        energy: 92,
+        hunger: 85,
+        lastReason: '刚来到温暖小屋',
+        updatedAt: now,
+        trajectory: [{ timestamp: now, valence: 0.25, arousal: -0.05, mood: 'sleepy', reason: '初次相遇前在毛毯里打盹' }],
+      },
+      room: {
+        theme: defaultAmbience.theme,
+        outfit: 'classic_cream',
+        placedGifts: [],
+        timer: {
+          active: false,
+          paused: false,
+          activity: 'focus',
+          label: '陪我专注',
+          totalSeconds: 1500,
+          remainingSeconds: 1500,
+          startedAt: 0,
+        },
+        statusPill: defaultAmbience.statusPill,
+        companionDays: 1,
+        metDate: todayStr,
+      },
+      coreMemory: {
+        relationshipStage: '初次相遇',
+        userSummary: '',
+        triples: [],
+        updatedAt: now,
+      },
+      messages: [],
+      memories: [],
+      openLoops: [],
+      journal: [],
+      traces: [],
+      settings: loadPersistedWebSettings({
+        apiKey: '',
+        hasApiKey: false,
+        baseUrl: 'https://api.deepseek.com/v1',
+        model: 'deepseek-chat',
+        mode: 'auto',
+        enableReasoning: true,
+        enableConsolidation: true,
+        enableUsageStats: false,
+        quietStartHour: 23,
+        quietEndHour: 7,
+        proactiveThreshold: 0.56,
+        proactiveCooldownMin: 25,
+      }),
+      proactiveStatus: {
+        ignoredStreak: 0,
+        lastTriggeredAt: 0,
+        effectiveCooldownMin: 25,
+        lastForegroundApp: '',
+        lastForegroundLabel: '小屋在线',
+        threshold: 0.56,
+        recentEvals: [],
+      },
+      overlayState: { running: false, mode: 'active' },
+      permissions: { overlay: true, notification: true, usageStats: false },
+      secretCount: 0,
+      foods: MOCK_FOODS,
+      gifts: MOCK_GIFTS,
+      outfits: MOCK_OUTFITS,
+      themes: MOCK_THEMES,
+      personaPresets: presets,
+    };
+
+    try {
+      localStorage.removeItem(WEB_ARCHIVE_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+
+    if (emit) {
+      dispatchEvent({ type: 'snapshot', snapshot: this.getSnapshot() });
+    }
+  }
+
+  completeOnboarding(payload: OnboardingPayload): AppSnapshotDto {
+    const now = Date.now();
+    const userNick = (payload.userNickname || '').trim() || '朋友';
+    const petName = (payload.petName || '').trim() || '麻薯';
+    const choice = payload.recentState || 'chat';
+    const todayStr = formatTodayDateStr();
+    const timeLabel = formatNowTimeStr();
+    const defaultAmbience = getDefaultThemeByHour();
+
+    let firstGreeting = '';
+    let stateLabel = '';
+    let summaryText = '';
+    let quickReplies: string[] = [];
+
+    if (choice === 'busy') {
+      firstGreeting = `辛苦啦${userNick}，在我这儿可以先歇口气～`;
+      stateLabel = '最近忙到飞起，想有个地方放松喘口气';
+      summaryText = `${userNick}最近忙到飞起，${petName}会留着暖灯陪你慢慢放松。`;
+      quickReplies = ['抱抱我', '你在干嘛呀', '好累呀'];
+    } else if (choice === 'low') {
+      firstGreeting = `抱抱${userNick}，不开心的时候我一直都在。`;
+      stateLabel = '最近心情有点低落，需要温柔安静的陪伴';
+      summaryText = `${userNick}最近有点低落，${petName}会安安静静陪在身边。`;
+      quickReplies = ['抱抱', '陪我待会儿', '有你真好'];
+    } else {
+      firstGreeting = `好开心认识你呀，${userNick}！`;
+      stateLabel = '想找人随时说说话，分享日常小事';
+      summaryText = `${userNick}想找人说说话，${petName}会把你说的每件小事记在心上。`;
+      quickReplies = ['你在干嘛呀', '摸摸头', '今天超开心'];
+    }
+
+    const meetMemory: MemoryDto = {
+      id: 'mem_first_meet',
+      type: 'milestone',
+      category: 'milestone',
+      content: `我们相遇的那天：你点亮了小屋的暖灯，给我起名叫「${petName}」，从第 1 天起我们住在同一间小屋啦`,
+      topicKey: '',
+      importance: 0.96,
+      valence: 0.88,
+      arousal: 0.42,
+      urgency: 0.1,
+      accessCount: 1,
+      status: 'active',
+      tags: ['初次相遇'],
+      createdAt: now,
+      lastAccessedAt: now,
+    };
+
+    const meetJournal: JournalEntryDto = {
+      id: 'j_first_meet',
+      timeLabel,
+      moodLabel: '小雀跃',
+      activity: '我们相遇的那天',
+      note: `第一次在暖灯下见到${userNick}，偷偷在手账本的第一页写下了你的名字。`,
+      createdAt: now,
+    };
+
+    const welcomeMsg: MessageDto = {
+      id: uid('msg'),
+      role: 'assistant',
+      content: firstGreeting,
+      source: 'room',
+      mood: 'happy',
+      badges: [],
+      quickReplies,
+      createdAt: now,
+    };
+
+    this.secrets = [];
+    this.pin = '0000';
+    this.state = {
+      ...this.state,
+      onboarded: true,
+      hasCustomPin: false,
+      persona: {
+        ...this.state.persona,
+        name: petName,
+        userNickname: userNick,
+        updatedAt: now,
+      },
+      affect: {
+        mood: 'happy',
+        valence: 0.48,
+        arousal: 0.22,
+        affinity: 16,
+        energy: 92,
+        hunger: 85,
+        lastReason: `与${userNick}初次相遇`,
+        updatedAt: now,
+        trajectory: [
+          { timestamp: now - 30_000, valence: 0.22, arousal: -0.1, mood: 'sleepy', reason: '在毛毯团里揉眼睛' },
+          { timestamp: now, valence: 0.48, arousal: 0.22, mood: 'happy', reason: `认识了${userNick}` },
+        ],
+      },
+      room: {
+        ...this.state.room,
+        theme: defaultAmbience.theme,
+        outfit: 'classic_cream',
+        placedGifts: [],
+        statusPill: defaultAmbience.statusPill,
+        companionDays: 1,
+        metDate: todayStr,
+      },
+      coreMemory: {
+        relationshipStage: '初次相遇',
+        userSummary: summaryText,
+        triples: [{ key: 'recent_state', label: '最近状态', value: stateLabel, updatedAt: now }],
+        updatedAt: now,
+      },
+      messages: [welcomeMsg],
+      memories: [meetMemory],
+      openLoops: [],
+      journal: [meetJournal],
+      traces: [],
+      secretCount: 0,
+    };
+
+    this.persist();
+    const snap = this.getSnapshot();
+    dispatchEvent({ type: 'snapshot', snapshot: snap });
+    return snap;
+  }
+
+  loadDemoArchive(emit = true) {
     this.clearTimers();
     const now = Date.now();
     const presets = makePresets(now);
@@ -726,9 +1017,9 @@ class MockMochiBackend {
         mood: 'happy',
         traceId: 'tr_seed_1',
         badges: [
-          { tool: 'set_mood_and_expression', label: '心绪微澜', summary: '超开心 · 分享晚霞', ok: true },
+          { tool: 'set_mood_and_expression', label: '心情变化', summary: '超开心 · 分享晚霞', ok: true },
         ],
-        quickReplies: ['周末想去吃城西的草莓舒芙蕾', '换雨夜背景陪我看剧25分钟', '我戒掉美式改喝无糖燕麦拿铁了'],
+        quickReplies: ['抱抱', '你在干嘛呀', '今天超充实'],
         createdAt: now - 18 * 60_000,
       },
     ];
@@ -781,6 +1072,8 @@ class MockMochiBackend {
 
     this.state = {
       isNativeAndroid: false,
+      onboarded: true,
+      hasCustomPin: true,
       persona: { ...presets[0].persona },
       affect: {
         mood: 'happy',
@@ -817,12 +1110,11 @@ class MockMochiBackend {
         metDate: '2026-12-06',
       },
       coreMemory: {
-        relationshipStage: 'Stage 2 · 温暖熟络',
+        relationshipStage: '渐渐熟络',
         userSummary: '偏爱傍晚橘粉晚霞与雨夜暖黄台灯；习惯和麻薯分享日常心愿与疲惫时刻。',
         triples: [
           { key: 'drink_preference', label: '饮品偏好', value: '平时早上习惯喝冰美式提神', updatedAt: now - 3 * DAY },
           { key: 'comfort_scene', label: '偏爱氛围', value: '雨夜暖灯与轻柔白噪音', updatedAt: now - 5 * DAY },
-          { key: 'diet_allergy', label: '饮食禁忌', value: '暂未记录过敏源（提及后常驻跨轮预警）', updatedAt: now - 6 * DAY },
         ],
         updatedAt: now - 1 * DAY,
       },
@@ -864,9 +1156,12 @@ class MockMochiBackend {
       personaPresets: presets,
     };
 
+    this.pin = '0000';
+    this.persist();
+
     if (emit) {
       dispatchEvent({ type: 'snapshot', snapshot: this.getSnapshot() });
-      dispatchEvent({ type: 'toast', message: '已重置演示数据', tone: 'success' });
+      dispatchEvent({ type: 'toast', message: '已载入演示存档', tone: 'success' });
     }
   }
 
@@ -945,9 +1240,10 @@ class MockMochiBackend {
       return { traceId };
     }
 
-    emitStatus('perceiving', '解析意图与上下文…');
-    window.setTimeout(() => emitStatus('retrieving', '混合检索长期记忆 (FTS4+Cosine)…'), 170);
-    window.setTimeout(() => emitStatus('thinking', '深思考与人设策略对齐…'), 380);
+    const typingText = `${this.state.persona.name}正在打字…`;
+    emitStatus('perceiving', typingText);
+    window.setTimeout(() => emitStatus('retrieving', typingText), 170);
+    window.setTimeout(() => emitStatus('thinking', typingText), 380);
 
     const isTsundere = this.state.persona.presetKey === 'tsundere';
     const isGenki = this.state.persona.presetKey === 'genki';
@@ -965,7 +1261,7 @@ class MockMochiBackend {
       ];
       let reply = '';
       let mood: Mood = 'happy';
-      let quickReplies: string[] = ['今天过得怎么样', '陪我专注25分钟', '换个星空氛围'];
+      let quickReplies: string[] = ['抱抱', '你在干嘛呀', '陪我待会儿'];
       let affectDelta: AffectDeltaDto;
       let reasoning = '';
 
@@ -1223,6 +1519,7 @@ class MockMochiBackend {
         createdAt: Date.now(),
       };
       this.state.messages = [...this.state.messages, aiMsg];
+      this.persist();
       dispatchEvent({ type: 'message_added', message: aiMsg });
       emitStatus('idle', '');
     }, 640);
@@ -1494,6 +1791,7 @@ class MockMochiBackend {
         createdAt: Date.now(),
       };
       this.state.messages = [...this.state.messages, aiMsg];
+      this.persist();
       dispatchEvent({ type: 'message_added', message: aiMsg });
       emitStatus('idle', '');
     }, 520);
@@ -1546,7 +1844,7 @@ class MockMochiBackend {
       `当前状态：场景=${r.theme}，情绪=${this.state.affect.mood} (Valence=${this.state.affect.valence}, Arousal=${this.state.affect.arousal}, 好感度=${Math.round(this.state.affect.affinity)}/100)。`,
       `长期记忆检索命中：\n${rag.hits.map((h) => `- [${h.memory.status === 'superseded' ? '旧记录' : h.memory.type}] (${h.totalScore}) ${h.memory.content}`).join('\n') || '暂无'}`,
       `待跟进事项：\n${activeLoops.map((l) => `- [${l.category}] ${l.content}`).join('\n') || '暂无'}`,
-      `规则：始终保持第一人称真实伴侣沉浸感，严禁自称AI或助手；回复温暖自然、有呼吸感（${source === 'overlay' ? '15-45字' : '25-100字'}）。当用户透露长期身份、饮食过敏/忌口（如花生过敏）、核心饮品口味变更或重要特征时，调用 upsert_core_memory 更新常驻画像（后续如遇含花生的宫保鸡丁等必须主动贴心提醒！）；同时按需调用情绪切换、保存记忆、记录约定、切换场景或开启陪伴计时器。`,
+      `规则：始终保持第一人称真实朋友/伴侣感，严禁自称AI或助手；回复要像真人发微信短消息一样自然口语（${source === 'overlay' ? '12-30字' : '小屋聊天总长不超过60字，分成2-3个简短自然句'}），严禁写小作文，禁止反复提及“晚霞”等场景词。必须调用 suggest_quick_replies 生成 2-3 个不超过 8 个字的口语化简短回应（如“抱抱”“你在干嘛呀”“才没有”）。当用户透露长期身份、饮食忌口或重要偏好变更时，调用 upsert_core_memory 更新画像；按需调用情绪切换、保存记忆、记录约定、切换场景或开启陪伴计时器。`,
     ].join('\n\n');
 
     const convo: Record<string, unknown>[] = [{ role: 'system', content: systemPrompt }];
@@ -1563,7 +1861,7 @@ class MockMochiBackend {
     try {
       for (let round = 0; round < 4; round++) {
         const l0 = offset();
-        emitStatus('thinking', round === 0 ? '云端灵犀思考中…' : '整合记忆与动作回应…');
+        emitStatus('thinking', `${p.name}正在打字…`);
         const res = await streamDeepSeekWebCompletion(convo, round < 3, this.state.settings, (delta, full) => {
           dispatchEvent({ type: 'agent_token', traceId, delta, full });
         });
@@ -1599,7 +1897,7 @@ class MockMochiBackend {
 
         for (const tc of res.toolCalls) {
           const t0 = offset();
-          emitStatus('tool_calling', `执行动作：${tc.name}`, tc.name);
+          emitStatus('tool_calling', `${p.name}正在打字…`, tc.name);
           const exec = this.executeWebToolCall(tc.name, tc.argumentsJson);
           const dur = Math.max(2, offset() - t0);
           toolLogs.push({
@@ -1684,6 +1982,7 @@ class MockMochiBackend {
       createdAt: Date.now(),
     };
     this.state.messages = [...this.state.messages, aiMsg];
+    this.persist();
     dispatchEvent({ type: 'agent_token', traceId, delta: '', full: '' });
     dispatchEvent({ type: 'message_added', message: aiMsg });
     emitStatus('idle', '');
@@ -1693,10 +1992,11 @@ class MockMochiBackend {
     const now = Date.now();
     switch (action.type) {
       case 'poke': {
+        const nick = this.state.persona.userNickname || '你';
         const lines =
           this.state.persona.presetKey === 'tsundere'
             ? ['喂！别老戳我耳朵，会乱掉的啦！', '干嘛一直摸头……哼，就给你摸三秒。', '再戳我要收你蜂蜜松饼当赔礼了哦！']
-            : ['唔嘻嘻，头顶暖暖的～再多摸两下嘛。', '被阿眠顺毛的感觉超安心，今天电量又满格啦！', '软乎乎的耳朵被你戳到啦～贴贴！'];
+            : ['唔嘻嘻，头顶暖暖的～再多摸两下嘛。', `被${nick}顺毛超安心，电量又满格啦！`, '软乎乎的耳朵被你戳到啦～贴贴！'];
         const line = lines[Math.floor(Math.random() * lines.length)];
         const mood: Mood = this.state.persona.presetKey === 'tsundere' ? 'sassy' : 'shy';
         this.shiftAffect(mood, 0.08, 0.12, 0.8, 1, 0, '被摸摸头互动');
@@ -1711,6 +2011,7 @@ class MockMochiBackend {
           createdAt: now,
         };
         this.state.messages = [...this.state.messages, msg];
+        this.persist();
         dispatchEvent({ type: 'message_added', message: msg });
         return { ok: true };
       }
@@ -1718,6 +2019,7 @@ class MockMochiBackend {
         const food = MOCK_FOODS.find((f) => f.id === action.itemId) ?? MOCK_FOODS[0];
         const disliked = food.id === 'bitter_juice';
         const mood: Mood = disliked ? 'sassy' : 'happy';
+        const nick = this.state.persona.userNickname || '你';
         this.shiftAffect(
           mood,
           disliked ? -0.18 : 0.2,
@@ -1728,12 +2030,12 @@ class MockMochiBackend {
           `投喂${food.name}`,
         );
         const text = disliked
-          ? '呜哇！！苦瓜青汁是什么暗黑料理啦！快拿走快拿走，我要用三块蜂蜜松饼洗嘴巴！'
-          : `哇是${food.name} ${food.emoji}！一口咬下去幸福感爆棚～谢谢${this.state.persona.userNickname}投喂，我最喜欢你啦！`;
-        const msg: MessageDto = { id: uid('msg'), role: 'assistant', content: text, source: 'room', mood, badges: [], quickReplies: [], createdAt: now };
+          ? '呜哇！苦瓜青汁好苦呀，快拿松饼救救我～'
+          : `哇是${food.name}！一口咬下去好幸福，谢谢${nick}～`;
+        const msg: MessageDto = { id: uid('msg'), role: 'assistant', content: text, source: 'room', mood, badges: [], quickReplies: ['慢点吃呀', '再来一块', '好可爱'], createdAt: now };
         this.state.messages = [...this.state.messages, msg];
+        this.persist();
         dispatchEvent({ type: 'message_added', message: msg });
-        dispatchEvent({ type: 'toast', message: disliked ? `麻薯对${food.name}炸毛了！` : `已投喂 ${food.name} · 饱腹 +${food.hungerGain}`, tone: disliked ? 'warn' : 'success' });
         return { ok: true };
       }
       case 'gift': {
@@ -1758,8 +2060,8 @@ class MockMochiBackend {
           createdAt: now,
         };
         this.state.messages = [...this.state.messages, msg];
+        this.persist();
         dispatchEvent({ type: 'message_added', message: msg });
-        dispatchEvent({ type: 'toast', message: `${gift.name} 已摆进小屋`, tone: 'success' });
         return { ok: true };
       }
       case 'tap_gift': {
@@ -1768,7 +2070,7 @@ class MockMochiBackend {
         const msg: MessageDto = {
           id: uid('msg'),
           role: 'assistant',
-          content: `这个${gift.name}是你送我的呀，我每天都有好好擦灰尘，摆在这里超级温馨～`,
+          content: `这个${gift.name}是你送我的呀，我每天都有好好擦干净～`,
           source: 'room',
           mood: 'happy',
           badges: [],
@@ -1776,23 +2078,22 @@ class MockMochiBackend {
           createdAt: now,
         };
         this.state.messages = [...this.state.messages, msg];
+        this.persist();
         dispatchEvent({ type: 'message_added', message: msg });
         return { ok: true };
       }
       case 'theme': {
         const meta = MOCK_THEMES.find((t) => t.id === action.theme) ?? MOCK_THEMES[0];
         this.state.room = { ...this.state.room, theme: meta.id as RoomTheme, statusPill: meta.statusPill };
+        this.persist();
         dispatchEvent({ type: 'room_updated', room: this.state.room });
-        dispatchEvent({ type: 'toast', message: `已切换至「${meta.name}」`, tone: 'info' });
         return { ok: true };
       }
       case 'outfit': {
         const meta = MOCK_OUTFITS.find((o) => o.id === action.outfit) ?? MOCK_OUTFITS[0];
         this.state.room = { ...this.state.room, outfit: meta.id as OutfitId };
-        this.state.affect = { ...this.state.affect, mood: 'idle' };
+        this.persist();
         dispatchEvent({ type: 'room_updated', room: this.state.room });
-        dispatchEvent({ type: 'affect_updated', affect: this.state.affect });
-        dispatchEvent({ type: 'toast', message: `换上了「${meta.name}」`, tone: 'success' });
         return { ok: true };
       }
       case 'timer': {
@@ -1810,14 +2111,16 @@ class MockMochiBackend {
           next = { ...cur, active: false, paused: false, remainingSeconds: 0 };
         }
         this.state.room = { ...this.state.room, timer: next };
+        this.persist();
         this.ensureTick();
         dispatchEvent({ type: 'room_updated', room: this.state.room });
         return { ok: true };
       }
       case 'resolve_loop': {
         this.state.openLoops = this.state.openLoops.map((l) => (l.id === action.loopId ? { ...l, status: 'resolved' } : l));
+        this.persist();
         dispatchEvent({ type: 'memory_updated', memories: this.state.memories, openLoops: this.state.openLoops });
-        dispatchEvent({ type: 'toast', message: '已标记为已解决', tone: 'success' });
+        dispatchEvent({ type: 'toast', message: '这件小事完成啦', tone: 'success' });
         return { ok: true };
       }
       case 'resume_loop': {
@@ -1840,19 +2143,21 @@ class MockMochiBackend {
           urgency: 0.1,
           accessCount: 1,
           status: 'active',
-          tags: ['手动记录'],
+          tags: ['手账记录'],
           createdAt: now,
           lastAccessedAt: now,
         };
         this.state.memories = [mem, ...this.state.memories];
+        this.persist();
         dispatchEvent({ type: 'memory_updated', memories: this.state.memories, openLoops: this.state.openLoops });
-        dispatchEvent({ type: 'toast', message: '已写入长期记忆', tone: 'success' });
+        dispatchEvent({ type: 'toast', message: '她已经记进手账啦', tone: 'success' });
         return { ok: true };
       }
       case 'delete_memory': {
         this.state.memories = this.state.memories.filter((m) => m.id !== action.memoryId);
+        this.persist();
         dispatchEvent({ type: 'memory_updated', memories: this.state.memories, openLoops: this.state.openLoops });
-        dispatchEvent({ type: 'toast', message: '已删除该记忆', tone: 'info' });
+        dispatchEvent({ type: 'toast', message: '已从手账里擦掉这条记录', tone: 'info' });
         return { ok: true };
       }
     }
@@ -1862,19 +2167,19 @@ class MockMochiBackend {
     const emit = (step: number, label: string, done: boolean) => {
       dispatchEvent({ type: 'sync_progress', step, total: 3, label, done });
     };
-    emit(1, '解析性格与经历', false);
-    window.setTimeout(() => emit(2, '编译语感与行为策略', false), 650);
-    window.setTimeout(() => emit(3, '同步至记忆与桌面悬浮窗', false), 1300);
+    emit(1, '正在记住你的称呼与偏好…', false);
+    window.setTimeout(() => emit(2, '调整说话语气与小习惯…', false), 320);
     window.setTimeout(() => {
       const compiled =
         persona.presetKey === 'tsundere'
           ? '【语气】机敏傲娇、轻微毒舌，短句节奏感强。\n【冲突/调侃】被骂“小傻子”时直接反杀吐槽，展现护短与俏皮。\n【称呼】' + persona.userNickname
           : persona.compiledPolicy || `【核心人格】${persona.personality.slice(0, 46)}…\n【表达】${persona.speechStyle.slice(0, 46)}…`;
       this.state.persona = { ...persona, compiledPolicy: compiled, updatedAt: Date.now() };
-      emit(3, '灵魂同步完成', true);
+      this.persist();
+      emit(3, '好啦，我都记住了～', true);
       dispatchEvent({ type: 'snapshot', snapshot: this.getSnapshot() });
-      dispatchEvent({ type: 'toast', message: `「${persona.name}」人设已同步生效`, tone: 'success' });
-    }, 1900);
+      dispatchEvent({ type: 'toast', message: `「${persona.name}」记住新的设定啦`, tone: 'success' });
+    }, 760);
     return { ok: true };
   }
 
@@ -1911,24 +2216,28 @@ class MockMochiBackend {
   }
 
   getSecrets(pin: string): { ok: boolean; secrets: SecretDto[]; error?: string } {
-    if (pin !== this.pin) return { ok: false, secrets: [], error: '密码不正确，请重试' };
+    if (pin !== this.pin) return { ok: false, secrets: [], error: '口令不太对哦，再试一次吧' };
     return { ok: true, secrets: [...this.secrets] };
   }
 
   saveSecret(content: string, pin: string): { ok: boolean; secret?: SecretDto; reply?: string; secretCount?: number; error?: string } {
-    if (pin !== this.pin) return { ok: false, error: '密码校验失败' };
-    const reply = '嗯，我用小丝带把这句悄悄话封好藏进树洞最底层啦。除了你输入密码，哪怕普通聊天和桌宠检索都绝对不会翻到它。';
+    if (pin !== this.pin) return { ok: false, error: '口令不太对哦' };
+    const reply = '嘘——我用小丝带把这句悄悄话系好藏进树洞最深处啦，只有我们两个人知道。';
     const secret: SecretDto = { id: uid('sec'), content: content.trim(), reply, createdAt: Date.now() };
     this.secrets = [secret, ...this.secrets];
     this.state.secretCount = this.secrets.length;
+    this.persist();
     dispatchEvent({ type: 'snapshot', data: this.getSnapshot() });
     return { ok: true, secret, reply, secretCount: this.secrets.length };
   }
 
   updateSecretPin(oldPin: string, newPin: string): { ok: boolean; error?: string } {
-    if (oldPin !== this.pin) return { ok: false, error: '原密码不正确' };
-    if (!/^\d{4}$/.test(newPin)) return { ok: false, error: '新密码需为 4 位数字' };
+    if (this.state.hasCustomPin && oldPin !== this.pin) return { ok: false, error: '原口令不正确' };
+    if (!/^\d{4}$/.test(newPin)) return { ok: false, error: '口令需要是 4 位数字哦' };
     this.pin = newPin;
+    this.state.hasCustomPin = true;
+    this.persist();
+    dispatchEvent({ type: 'snapshot', data: this.getSnapshot() });
     return { ok: true };
   }
 
@@ -2282,7 +2591,23 @@ export const bridge = {
     if (hasNativeBridge()) {
       return safeParse(window.MochiNative!.resetDemoData(), { ok: false });
     }
-    getMock().reset(true);
+    getMock().resetToFirstMeet(true);
+    return { ok: true };
+  },
+
+  completeOnboarding(payload: OnboardingPayload): { ok: boolean; snapshot?: AppSnapshotDto } {
+    if (hasNativeBridge() && typeof window.MochiNative!.completeOnboarding === 'function') {
+      return safeParse(window.MochiNative!.completeOnboarding(JSON.stringify(payload)), { ok: false });
+    }
+    const snapshot = getMock().completeOnboarding(payload);
+    return { ok: true, snapshot };
+  },
+
+  loadDemoArchive(): { ok: boolean } {
+    if (hasNativeBridge() && typeof window.MochiNative!.loadDemoArchive === 'function') {
+      return safeParse(window.MochiNative!.loadDemoArchive(), { ok: false });
+    }
+    getMock().loadDemoArchive(true);
     return { ok: true };
   },
 

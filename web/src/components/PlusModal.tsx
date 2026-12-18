@@ -34,29 +34,24 @@ const PLUS_FEATURES: {
   icon: React.ReactNode;
 }[] = [
   {
-    title: '无限长程记忆与冲突演进',
-    desc: '跨月度语义图谱沉淀，记住你的每一次偏好变化与成长节点',
+    title: '她会记得你们的一整年',
+    desc: '你说过的喜好、忌口和每一次小小变化，她都会一直替你收在手账里',
     icon: <HeartHandshake className="h-4 w-4" />,
   },
   {
-    title: 'Mochi Live 实时语音陪伴舱',
-    desc: '多谐波流体声景与专属人设声线，随时开口倾诉或静静陪伴',
+    title: '专属声音，想听就打给她',
+    desc: '随时拨通她的语音电话，困了累了都能听她轻声陪你说话',
     icon: <Mic className="h-4 w-4" />,
   },
   {
-    title: 'DeepSeek Reasoner 深度思维共情',
-    desc: '慢思考推理链路，在复杂情绪与人生选择前给出细腻共鸣',
-    icon: <Brain className="h-4 w-4" />,
-  },
-  {
-    title: '全天候系统桌宠主动关心',
-    desc: '感知待办闭环与作息节律，克制、温柔且从不打扰的日常守候',
-    icon: <Sparkles className="h-4 w-4" />,
-  },
-  {
-    title: '全套限定季节衣橱与声景',
-    desc: '解锁全部手绘主题画室、自然白噪音与每日双倍心意琥珀礼遇',
+    title: '每个季节的限定衣橱',
+    desc: '免费换上全部限定睡衣、季节房间与白噪音，每天签到双倍心意琥珀',
     icon: <Palette className="h-4 w-4" />,
+  },
+  {
+    title: '更懂你的深夜长谈',
+    desc: '在你纠结或睡不着的夜晚，给你更细腻、更有耐心的温柔回应',
+    icon: <Sparkles className="h-4 w-4" />,
   },
 ];
 
@@ -118,7 +113,7 @@ export const PlusModal: React.FC<PlusModalProps> = ({
               </span>
               <div>
                 <h2 className="text-[16px] font-semibold tracking-tight text-[#2A1810]">
-                  心意琥珀与灵魂伴侣
+                  心意琥珀与长久陪伴
                 </h2>
               </div>
             </div>
@@ -150,8 +145,8 @@ export const PlusModal: React.FC<PlusModalProps> = ({
 
             <div className="relative flex items-center justify-between gap-3">
               <div>
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-[#7B5443]">
-                  <span>心意琥珀 · HONEY DROPS</span>
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold tracking-wide text-[#7B5443]">
+                  <span>心意琥珀</span>
                 </div>
                 <div className="mt-1 flex items-baseline gap-1.5">
                   <span className="text-[22px] leading-none drop-shadow-[0_2px_8px_rgba(245,158,11,0.35)]">
@@ -196,16 +191,16 @@ export const PlusModal: React.FC<PlusModalProps> = ({
             <div className="flex items-start justify-between gap-2">
               <div>
                 <div className="inline-flex items-center gap-1.5">
-                  <span className="text-[15.5px] font-semibold tracking-tight text-[#2A1810]">
-                    Mochi Plus · 灵魂伴侣计划
+                  <span className="text-[16px] font-semibold tracking-tight text-[#2A1810]">
+                    麻薯长久陪伴计划
                   </span>
                 </div>
-                <p className="mt-0.5 text-[11.5px] text-[#7B5443]">
+                <p className="mt-0.5 text-[12px] text-[#7B5443]">
                   让每一句细微情绪，都被长久、郑重地温柔记住
                 </p>
               </div>
-              <span className="rounded-full border border-amber-300/70 bg-gradient-to-r from-amber-50 to-orange-50 px-2.5 py-0.5 font-mono text-[10px] font-semibold tracking-wider text-amber-800">
-                PLUS
+              <span className="rounded-full border border-amber-300/70 bg-gradient-to-r from-amber-50 to-orange-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800">
+                会员
               </span>
             </div>
 
@@ -214,10 +209,10 @@ export const PlusModal: React.FC<PlusModalProps> = ({
               <div className="mt-3.5 rounded-2xl border border-amber-300/80 bg-gradient-to-r from-[#FFF7E6] via-[#FDF0D5] to-[#FAE6C0] p-3.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.92)]">
                 <div className="flex items-center gap-2 text-[13px] font-semibold text-[#2A1810]">
                   <span className="text-amber-600">✦</span>
-                  <span>Mochi Plus 已激活 · 尊享全部灵犀权益</span>
+                  <span>长久陪伴会员已开启 · 全部衣橱与陪伴权益已点亮</span>
                 </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-[#6E4938]">
-                  感谢你支持独立而温暖的陪伴创作。每日签到已升级为双倍琥珀礼遇，全部长程记忆与实时灵犀声线已为你持久点亮。
+                <p className="mt-1 text-[12px] leading-relaxed text-[#6E4938]">
+                  谢谢你和麻薯一直走下去。每日签到已升级为双倍心意琥珀，所有季节衣橱与语音陪伴都为你敞开啦。
                 </p>
               </div>
             ) : (
@@ -335,7 +330,7 @@ export const PlusModal: React.FC<PlusModalProps> = ({
 
               <p className="mt-2.5 flex items-center justify-center gap-1 text-center text-[10.5px] text-[#7B5443]/85">
                 <ShieldCheck className="h-3.5 w-3.5 text-amber-700/80" />
-                <span>随时可在系统订阅中心取消 · 本地隐私优先架构</span>
+                <span>随时可以取消订阅 · 安静守护你的每一次心事</span>
               </p>
             </div>
           </div>

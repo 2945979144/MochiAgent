@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { BellRing, CheckCircle2, Info, MessageCircle, TriangleAlert, X } from 'lucide-react';
+import { BellRing, CheckCircle2, Heart, MessageCircle, TriangleAlert, X } from 'lucide-react';
 import { cozyAudio } from './audio';
 import { bridge, subscribeEvents, type SimulationRequest } from './bridge';
 import { BrainInspector, type BrainTab } from './components/BrainInspector';
@@ -7,6 +7,7 @@ import type { DemoScenarioId } from './components/brain/DemoScriptTab';
 import { ChatDrawer } from './components/ChatDrawer';
 import { HubSheet, type HubTab } from './components/HubSheet';
 import { InteractSheet } from './components/InteractSheet';
+import { OnboardingOverlay } from './components/OnboardingOverlay';
 import { PlusModal } from './components/PlusModal';
 import { PolaroidModal } from './components/PolaroidModal';
 import { RoomStage } from './components/RoomStage';
@@ -17,6 +18,7 @@ import {
   activateMochiPlus,
   grantHoneyDrops,
   isCheckedInToday,
+  loadDemoEconomy,
   loadEconomy,
   performDailyCheckIn,
   resetEconomy,
@@ -32,6 +34,7 @@ import type {
   MemoryDto,
   MessageDto,
   MochiEvent,
+  OnboardingPayload,
   OutfitId,
   OverlayStateDto,
   PersonaDto,
@@ -57,17 +60,28 @@ interface ProactiveBannerState {
   deliveryMode?: string;
 }
 
+const DEV_MODE_STORAGE_KEY = 'mochi_dev_mode_v1';
+
 export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<AppSnapshotDto>(() => bridge.getBootstrapState());
   const [agentStatus, setAgentStatus] = useState<AgentStatusEvent | null>(null);
   const [streamingText, setStreamingText] = useState('');
   const streamTraceRef = useRef<string>('');
 
+  // Developer Mode (Hidden by default; unlocked via 5x version tap or 2s greeting long-press)
+  const [devMode, setDevMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(DEV_MODE_STORAGE_KEY) === '1';
+    } catch {
+      return false;
+    }
+  });
+
   // Sheets & Modals
   const [chatOpen, setChatOpen] = useState(false);
   const [interactOpen, setInteractOpen] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
-  const [hubTab, setHubTab] = useState<HubTab>('persona');
+  const [hubTab, setHubTab] = useState<HubTab>('memory');
   const [brainOpen, setBrainOpen] = useState(false);
   const [brainTab, setBrainTab] = useState<BrainTab>('trace');
   const [brainTraceId, setBrainTraceId] = useState<string | null>(null);
@@ -79,19 +93,20 @@ export const App: React.FC = () => {
 
   // Commercial economy & ambient soundscape
   const [economy, setEconomy] = useState<EconomyState>(() => loadEconomy());
-  const [unlockedGifts, setUnlockedGifts] = useState<string[]>(() => ['retro_console', 'teddy_bear']);
+  const [unlockedGifts, setUnlockedGifts] = useState<string[]>(() => ['teddy_bear']);
   const [ambientPlaying, setAmbientPlaying] = useState<boolean>(() => cozyAudio.isAmbientPlaying());
 
   useEffect(() => {
     cozyAudio.setTheme(snapshot.room.theme);
   }, [snapshot.room.theme]);
 
-  // Sync, Connection, Toasts, Proactive
+  // Sync, Connection, Single Warm Toast, Proactive
   const [soulSync, setSoulSync] = useState<SoulSyncState>({ visible: false, step: 0, label: '', done: false });
   const [testingConn, setTestingConn] = useState(false);
   const [connResult, setConnResult] = useState<ConnectionTestResult | null>(null);
-  const [toasts, setToasts] = useState<ToastItem[]>([]);
+  const [toast, setToast] = useState<ToastItem | null>(null);
   const toastIdRef = useRef(0);
+  const toastTimerRef = useRef<number | null>(null);
 
   const [proactiveTargetAt, setProactiveTargetAt] = useState<number | null>(null);
   const [proactiveCountdown, setProactiveCountdown] = useState<number | null>(null);
@@ -100,13 +115,35 @@ export const App: React.FC = () => {
   const pendingAfterSyncRef = useRef<(() => void) | null>(null);
   const syncFallbackTimerRef = useRef<number | null>(null);
 
+  // Single-toast policy: at most 1 warm toast visible at any moment
   const pushToast = useCallback((message: string, tone: 'info' | 'success' | 'warn' = 'info') => {
     const id = ++toastIdRef.current;
-    setToasts((prev) => [...prev.slice(-2), { id, message, tone }]);
-    window.setTimeout(() => {
-      setToasts((prev) => prev.filter((t) => t.id !== id));
-    }, 3000);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    setToast({ id, message, tone });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast((prev) => (prev?.id === id ? null : prev));
+      toastTimerRef.current = null;
+    }, 2600);
   }, []);
+
+  const handleToggleDevMode = useCallback(
+    (explicit?: boolean) => {
+      setDevMode((prev) => {
+        const next = typeof explicit === 'boolean' ? explicit : !prev;
+        try {
+          if (next) localStorage.setItem(DEV_MODE_STORAGE_KEY, '1');
+          else localStorage.removeItem(DEV_MODE_STORAGE_KEY);
+        } catch {
+          // ignore
+        }
+        pushToast(next ? '已开启开发者模式' : '已退出开发者模式', 'info');
+        return next;
+      });
+    },
+    [pushToast],
+  );
 
   const openBrain = useCallback((tab: BrainTab = 'trace', traceId?: string | null, ragQuery?: string) => {
     setChatOpen(false);
@@ -119,7 +156,7 @@ export const App: React.FC = () => {
     setBrainOpen(true);
   }, []);
 
-  const openHub = useCallback((tab: HubTab = 'persona') => {
+  const openHub = useCallback((tab: HubTab = 'memory') => {
     setChatOpen(false);
     setInteractOpen(false);
     setBrainOpen(false);
@@ -128,7 +165,7 @@ export const App: React.FC = () => {
     setHubOpen(true);
   }, []);
 
-  // Deep link handling (?traceId=... or window.__mochiDeepLinkTraceId / __mochiOpenTrace)
+  // Deep link handling
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const paramTrace = params.get('traceId') || window.__mochiDeepLinkTraceId;
@@ -167,7 +204,7 @@ export const App: React.FC = () => {
     return () => window.clearInterval(handle);
   }, [proactiveTargetAt]);
 
-  // Refresh permissions & state when returning from Android system settings
+  // Refresh permissions when returning from Android system settings
   useEffect(() => {
     const onVisible = () => {
       if (document.visibilityState === 'visible' && bridge.isNative()) {
@@ -305,7 +342,9 @@ export const App: React.FC = () => {
           const delay = typeof ev.delaySeconds === 'number' ? ev.delaySeconds : 10;
           const fireAt = typeof ev.fireAt === 'number' ? ev.fireAt : Date.now() + delay * 1000;
           setProactiveTargetAt(fireAt);
-          pushToast(`已预约 ${delay} 秒后触发主动关心，可先切回桌面观察！`, 'info');
+          if (devMode) {
+            pushToast(`已预约 ${delay} 秒后触发主动关心`, 'info');
+          }
           break;
         }
 
@@ -348,21 +387,21 @@ export const App: React.FC = () => {
             syncFallbackTimerRef.current = null;
           }
           const step = Number(ev.step ?? ev.index ?? 1);
-          const defaultLabels = ['', '解析性格与经历', '编译语感与行为策略', '同步至记忆与桌面悬浮窗'];
+          const defaultLabels = ['', '记住你的称呼与偏好', '调整说话的语气', '写进小屋手账里'];
           const label = String(ev.label ?? ev.detail ?? defaultLabels[step] ?? '');
           const done = Boolean(ev.done);
           const updatedPersona = ev.persona as PersonaDto | undefined;
           if (updatedPersona) {
             setSnapshot((prev) => ({ ...prev, persona: updatedPersona }));
           }
-          setSoulSync({ visible: true, step, label: done ? '灵魂同步完成' : label, done });
+          setSoulSync({ visible: true, step, label: done ? '好啦，我都记住了～' : label, done });
           if (done) {
             window.setTimeout(() => {
               setSoulSync({ visible: false, step: 0, label: '', done: false });
               const cb = pendingAfterSyncRef.current;
               pendingAfterSyncRef.current = null;
               if (cb) cb();
-            }, 680);
+            }, 560);
           }
           break;
         }
@@ -398,7 +437,29 @@ export const App: React.FC = () => {
         }
       }
     });
-  }, [openBrain, pushToast]);
+  }, [openBrain, pushToast, devMode]);
+
+  // Onboarding completion handler
+  const handleCompleteOnboarding = useCallback((payload: OnboardingPayload) => {
+    const res = bridge.completeOnboarding(payload);
+    setEconomy(resetEconomy());
+    setUnlockedGifts(['teddy_bear']);
+    if (res.snapshot) {
+      setSnapshot(res.snapshot);
+    } else if (bridge.isNative()) {
+      setSnapshot(bridge.getBootstrapState());
+    }
+  }, []);
+
+  const handleLoadDemoArchive = useCallback(() => {
+    bridge.loadDemoArchive();
+    setEconomy(loadDemoEconomy());
+    setUnlockedGifts(['retro_console', 'teddy_bear']);
+    setSettingsOpen(false);
+    if (bridge.isNative()) {
+      setSnapshot(bridge.getBootstrapState());
+    }
+  }, []);
 
   // Action Handlers
   const handleSendMessage = useCallback((text: string) => {
@@ -412,8 +473,8 @@ export const App: React.FC = () => {
       const target = typeof explicit === 'boolean' ? explicit : !snapshot.overlayState.running;
       const res = bridge.toggleOverlay(target);
       if (res.needsPermission) {
-        pushToast('请先授予悬浮窗权限后再开启桌宠', 'warn');
-        openHub('overlay');
+        pushToast('请先开启悬浮窗权限哦', 'warn');
+        setSettingsOpen(true);
       } else {
         setSnapshot((prev) => ({
           ...prev,
@@ -421,52 +482,50 @@ export const App: React.FC = () => {
         }));
       }
     },
-    [snapshot.overlayState.running, pushToast, openHub],
+    [snapshot.overlayState.running, pushToast],
   );
 
   const handleSwitchToOverlay = useCallback(() => {
     const res = bridge.toggleOverlay(true);
     if (res.needsPermission) {
-      pushToast('请先在桌宠页授予悬浮窗权限', 'warn');
-      openHub('overlay');
+      pushToast('请先在偏好页开启悬浮窗权限', 'warn');
+      setSettingsOpen(true);
       return;
     }
     setSnapshot((prev) => ({ ...prev, overlayState: { ...prev.overlayState, running: true } }));
     bridge.minimizeToHome();
-  }, [pushToast, openHub]);
+  }, [pushToast]);
 
-  const handleSavePersona = useCallback(
-    (persona: PersonaDto) => {
-      setSoulSync({ visible: true, step: 1, label: '解析性格与经历', done: false });
-      bridge.savePersona(persona);
-      // Safety fallback in case native backend finishes without emitting done
-      if (syncFallbackTimerRef.current !== null) window.clearTimeout(syncFallbackTimerRef.current);
-      syncFallbackTimerRef.current = window.setTimeout(() => {
-        setSoulSync({ visible: false, step: 0, label: '', done: false });
-        const fresh = bridge.getBootstrapState();
-        setSnapshot(fresh);
-        const cb = pendingAfterSyncRef.current;
-        pendingAfterSyncRef.current = null;
-        if (cb) cb();
-      }, 12000);
-    },
-    [],
-  );
+  const handleSavePersona = useCallback((persona: PersonaDto) => {
+    setSoulSync({ visible: true, step: 1, label: '记住你的称呼与偏好', done: false });
+    bridge.savePersona(persona);
+    if (syncFallbackTimerRef.current !== null) window.clearTimeout(syncFallbackTimerRef.current);
+    syncFallbackTimerRef.current = window.setTimeout(() => {
+      setSoulSync({ visible: false, step: 0, label: '', done: false });
+      const fresh = bridge.getBootstrapState();
+      setSnapshot(fresh);
+      const cb = pendingAfterSyncRef.current;
+      pendingAfterSyncRef.current = null;
+      if (cb) cb();
+    }, 10000);
+  }, []);
 
   const handleSaveSettings = useCallback(
-    (next: SettingsDto) => {
+    (next: SettingsDto, nextPersona?: PersonaDto) => {
       const res = bridge.updateSettings(next);
       if (res.settings) {
         setSnapshot((prev) => ({ ...prev, settings: res.settings! }));
       } else {
         setSnapshot((prev) => ({ ...prev, settings: next }));
       }
-      if (!bridge.isNative()) {
-        pushToast('配置已保存', 'success');
+      if (nextPersona) {
+        handleSavePersona(nextPersona);
+      } else if (!bridge.isNative()) {
+        pushToast('偏好已保存', 'success');
       }
       setSettingsOpen(false);
     },
-    [pushToast],
+    [pushToast, handleSavePersona],
   );
 
   const handleTestConnection = useCallback((draft: SettingsDto) => {
@@ -482,7 +541,7 @@ export const App: React.FC = () => {
       if (res.proactiveStatus) {
         setSnapshot((prev) => ({ ...prev, proactiveStatus: res.proactiveStatus! }));
       }
-      if (!res.scheduled && res.eval) {
+      if (devMode && !res.scheduled && res.eval) {
         const ev = res.eval;
         pushToast(
           ev.triggered
@@ -492,33 +551,37 @@ export const App: React.FC = () => {
         );
       }
     },
-    [pushToast],
+    [pushToast, devMode],
   );
 
   const handleSimulateIgnore = useCallback(() => {
     const res = bridge.dismissProactive(true);
     if (res.proactiveStatus) {
       setSnapshot((prev) => ({ ...prev, proactiveStatus: res.proactiveStatus! }));
-      pushToast(
-        `连续忽略 +1 (streak=${res.proactiveStatus.ignoredStreak})，有效冷却 ${res.proactiveStatus.effectiveCooldownMin}m`,
-        'warn',
-      );
+      if (devMode) {
+        pushToast(
+          `连续忽略 +1，当前冷却 ${res.proactiveStatus.effectiveCooldownMin} 分钟`,
+          'warn',
+        );
+      }
     }
-  }, [pushToast]);
+  }, [pushToast, devMode]);
 
   const handleResetStreak = useCallback(() => {
     const res = bridge.resetIgnoredStreak();
     if (res.proactiveStatus) {
       setSnapshot((prev) => ({ ...prev, proactiveStatus: res.proactiveStatus! }));
-      pushToast('已重置 ignored_streak 与冷却时间', 'success');
+      if (devMode) {
+        pushToast('已重置冷却时间', 'success');
+      }
     }
-  }, [pushToast]);
+  }, [pushToast, devMode]);
 
   const handleExportTraces = useCallback(() => {
     const raw = bridge.exportTraces();
     if (!bridge.isNative()) {
       bridge.copyToClipboard(raw);
-      pushToast(`已复制 ${snapshot.traces.length} 条 Trace JSON 到剪贴板`, 'success');
+      pushToast(`已复制 ${snapshot.traces.length} 条记录`, 'success');
     }
   }, [snapshot.traces.length, pushToast]);
 
@@ -550,11 +613,6 @@ export const App: React.FC = () => {
           break;
         }
         case 'conflict_override': {
-          const before = bridge.queryMemories('咖啡', false, 3);
-          const old = before.hits.find((h) => h.memory.status === 'active');
-          if (old) {
-            pushToast(`更新前记忆：「${old.memory.content.slice(0, 18)}」`, 'info');
-          }
           setBrainOpen(false);
           setChatOpen(true);
           bridge.sendMessage('我最近戒掉美式了，现在只喝无糖燕麦拿铁', 'room');
@@ -578,22 +636,23 @@ export const App: React.FC = () => {
         }
         case 'privacy_isolation': {
           openHub('vault');
-          pushToast('初始保护码为 0000，封存后可点击跳转验证 SQL 层 0 泄露', 'info');
           break;
         }
       }
     },
-    [snapshot.personaPresets, snapshot.persona.presetKey, snapshot.persona.userNickname, handleSavePersona, pushToast, handleSimulateProactive, openHub],
+    [snapshot.personaPresets, snapshot.persona.presetKey, snapshot.persona.userNickname, handleSavePersona, handleSimulateProactive, openHub],
   );
 
   const handleTimerAction = useCallback((action: 'pause' | 'resume' | 'stop') => {
     bridge.interact({ type: 'timer', action });
   }, []);
 
+  const showOnboarding = snapshot.onboarded === false;
+
   return (
     <div className="flex h-full w-full items-center justify-center">
-      {/* Edge-to-edge on mobile/WebView; sleek phone viewport frame on desktop */}
-      <div className="relative h-[100dvh] w-full overflow-hidden bg-[#1f1410] md:mx-auto md:my-3 md:h-[calc(100vh-24px)] md:max-w-[430px] md:rounded-[40px] md:border md:border-white/20 md:shadow-[0_30px_90px_rgba(0,0,0,0.65)]">
+      {/* Edge-to-edge on mobile/WebView; warm phone viewport frame on desktop */}
+      <div className="relative h-[100dvh] w-full overflow-hidden bg-[#FFF8F0] md:mx-auto md:my-3 md:h-[calc(100vh-24px)] md:max-w-[430px] md:rounded-[40px] md:border md:border-white/75 md:shadow-[0_28px_80px_rgba(62,38,28,0.22)]">
         {/* Primary Companion Room Stage */}
         <RoomStage
           snapshot={snapshot}
@@ -607,8 +666,9 @@ export const App: React.FC = () => {
           onToggleAmbient={() => {
             const playing = cozyAudio.toggleAmbient(snapshot.room.theme);
             setAmbientPlaying(playing);
-            pushToast(playing ? '已开启小屋环境声景' : '已静音环境声景', 'info');
+            pushToast(playing ? '已开启小屋环境声音' : '已关闭小屋环境声音', 'info');
           }}
+          onLongPressGreeting={() => handleToggleDevMode()}
           onOpenVoice={() => {
             setChatOpen(false);
             setInteractOpen(false);
@@ -622,7 +682,7 @@ export const App: React.FC = () => {
           onOpenPlus={() => setPlusOpen(true)}
           onOpenChat={() => setChatOpen(true)}
           onOpenInteract={() => setInteractOpen(true)}
-          onOpenHub={() => openHub('persona')}
+          onOpenHub={() => openHub('memory')}
           onOpenBrain={(traceId) => openBrain('trace', traceId ?? null)}
           onOpenSettings={() => {
             setConnResult(null);
@@ -635,16 +695,13 @@ export const App: React.FC = () => {
             setEconomy((prev) => grantHoneyDrops(prev, 5));
           }}
           onTapGift={(giftId) => {
-            if (bridge.isNative()) {
-              const gift = snapshot.gifts.find((g) => g.id === giftId);
-              pushToast(`轻轻碰了碰「${gift?.name ?? '小礼物'}」`, 'info');
-              bridge.interact({ type: 'poke', source: 'room' });
-            } else {
-              bridge.interact({ type: 'tap_gift', itemId: giftId });
-            }
+            bridge.interact({ type: 'tap_gift', itemId: giftId });
           }}
           onTimerAction={handleTimerAction}
         />
+
+        {/* First-Time Meeting Ceremony (P0-1) */}
+        <OnboardingOverlay visible={showOnboarding} onComplete={handleCompleteOnboarding} />
 
         {/* Chat Drawer */}
         <ChatDrawer
@@ -652,6 +709,7 @@ export const App: React.FC = () => {
           snapshot={snapshot}
           agentStatus={agentStatus}
           streamingText={streamingText}
+          devMode={devMode}
           onClose={() => setChatOpen(false)}
           onSend={handleSendMessage}
           onSendPhoto={(caption, imageUrl, visualSummary) => {
@@ -671,7 +729,7 @@ export const App: React.FC = () => {
           onUnlockItem={(kind, id) => {
             const res = unlockWithHoneyDrops(economy, kind, id);
             if (!res.ok) {
-              pushToast(`心意琥珀不足（需 ${res.cost} 🍯），每日签到或专注即可获取`, 'warn');
+              pushToast(`心意琥珀还差一点（需要 ${res.cost} 🍯），去每日签到领一点吧`, 'warn');
               setPlusOpen(true);
               return false;
             }
@@ -679,7 +737,6 @@ export const App: React.FC = () => {
             if (kind === 'gift') {
               setUnlockedGifts((prev) => (prev.includes(id) ? prev : [...prev, id]));
             }
-            pushToast(res.cost > 0 ? `解锁成功 · 消耗 ${res.cost} 🍯` : 'Mochi Plus 尊享免费解锁 ✦', 'success');
             return true;
           }}
           onClose={() => setInteractOpen(false)}
@@ -701,11 +758,12 @@ export const App: React.FC = () => {
           onChangeTheme={(theme: RoomTheme) => bridge.interact({ type: 'theme', theme })}
         />
 
-        {/* Hub / Archive Full Sheet */}
+        {/* Hub / Scrapbook Sheet */}
         <HubSheet
           open={hubOpen}
           initialTab={hubTab}
           snapshot={snapshot}
+          devMode={devMode}
           onClose={() => setHubOpen(false)}
           onSavePersona={handleSavePersona}
           onResumeLoop={(loop) => {
@@ -728,7 +786,6 @@ export const App: React.FC = () => {
           onRefreshPerms={() => {
             const perms = bridge.refreshPermissions();
             setSnapshot((prev) => ({ ...prev, permissions: perms }));
-            pushToast('已刷新权限状态', 'info');
           }}
           onMinimizeToHome={() => bridge.minimizeToHome()}
           onOpenRagAudit={(q) => openBrain('rag', null, q ?? '')}
@@ -736,7 +793,7 @@ export const App: React.FC = () => {
           onToast={pushToast}
         />
 
-        {/* Agent Brain Inspector (Obsidian Observatory) */}
+        {/* Agent Brain Inspector (Developer Mode Only) */}
         <BrainInspector
           open={brainOpen}
           initialTab={brainTab}
@@ -762,26 +819,44 @@ export const App: React.FC = () => {
         <SettingsModal
           open={settingsOpen}
           settings={snapshot.settings}
+          persona={snapshot.persona}
+          personaPresets={snapshot.personaPresets}
+          overlayState={snapshot.overlayState}
+          permissions={snapshot.permissions}
+          ambientPlaying={ambientPlaying}
           isNativeAndroid={snapshot.isNativeAndroid}
+          devMode={devMode}
+          honeyDrops={economy.honeyDrops}
+          isPlus={economy.isPlus}
           connectionResult={connResult}
           testingConnection={testingConn}
           onClose={() => setSettingsOpen(false)}
           onSave={handleSaveSettings}
+          onToggleAmbient={() => {
+            const playing = cozyAudio.toggleAmbient(snapshot.room.theme);
+            setAmbientPlaying(playing);
+          }}
+          onToggleOverlay={(enable) => handleToggleOverlay(enable)}
+          onRequestOverlayPerm={() => bridge.requestOverlayPermission()}
+          onOpenPlus={() => setPlusOpen(true)}
+          onToggleDevMode={handleToggleDevMode}
+          onOpenBrain={() => openBrain('trace', null)}
+          onLoadDemoArchive={handleLoadDemoArchive}
           onTestConnection={handleTestConnection}
           onResetDemoData={() => {
             bridge.resetDemoData();
             setEconomy(resetEconomy());
-            setUnlockedGifts(['retro_console', 'teddy_bear']);
+            setUnlockedGifts([]);
             if (bridge.isNative()) {
               setSnapshot(bridge.getBootstrapState());
             }
           }}
         />
 
-        {/* AI Soul Re-Sync Modal */}
+        {/* Warm Persona Sync Overlay */}
         <SoulSyncOverlay state={soulSync} />
 
-        {/* Live Voice Companionship Cabin */}
+        {/* Live Voice Call */}
         <VoiceCallModal
           open={voiceOpen}
           snapshot={snapshot}
@@ -812,42 +887,30 @@ export const App: React.FC = () => {
             setEconomy(next);
             if (gained > 0) {
               cozyAudio.playChime('sparkle');
-              pushToast(`今日签到成功 · 心意琥珀 +${gained} 🍯`, 'success');
+              pushToast(`今日签到好心情 · 心意琥珀 +${gained} 🍯`, 'success');
             }
           }}
           onActivatePlus={(plan) => {
             const next = activateMochiPlus(economy, plan);
             setEconomy(next);
             pushToast(
-              `欢迎加入 Mochi Plus（${plan === 'annual' ? '年度灵魂伴侣' : '月度灵魂伴侣'}）✦`,
+              `已开启${plan === 'annual' ? '年度' : '月度'}长久陪伴礼遇`,
               'success',
             );
           }}
           onClose={() => setPlusOpen(false)}
         />
 
-        {/* Scheduled Proactive Countdown Banner (when inside sheets/BrainInspector) */}
-        {proactiveCountdown !== null && proactiveCountdown > 0 && (brainOpen || hubOpen || chatOpen) && (
-          <div className="pointer-events-none absolute inset-x-4 bottom-5 z-50 flex justify-center">
-            <div className="inline-flex items-center gap-2 rounded-full border border-amber-400/45 bg-[#120d08]/95 px-4 py-2 text-[11.5px] font-medium text-amber-100 shadow-2xl backdrop-blur-xl">
-              <BellRing className="h-3.5 w-3.5 animate-pulse text-amber-300" />
-              <span>桌宠主动提醒</span>
-              <span className="font-mono font-bold text-amber-300 tabular-nums">{proactiveCountdown}s</span>
-              <span className="text-[10px] text-amber-200/75">· 可切回桌面</span>
-            </div>
-          </div>
-        )}
-
-        {/* Proactive Fired Floating Card */}
+        {/* Proactive Care Floating Card (Warm Cream Aesthetic, Zero Technical Tags) */}
         {proactiveBanner && (
           <div className="animate-bubble-in absolute inset-x-3.5 top-[max(env(safe-area-inset-top),18px)] z-50">
-            <div className="rounded-2xl border border-amber-300/60 bg-[#17110d]/95 p-3.5 text-cream-50 shadow-[0_18px_48px_rgba(0,0,0,0.55)] backdrop-blur-2xl">
+            <div className="rounded-[24px] border border-[#F0D9BE] bg-[#FFF8F0]/97 p-4 text-[#3E261C] shadow-[0_18px_46px_rgba(44,24,12,0.18)] backdrop-blur-2xl">
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-1.5 text-[11px] font-semibold text-amber-300">
+                <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#D67518]">
                   <BellRing className="h-3.5 w-3.5" />
-                  <span>{snapshot.persona.name}的主动关心</span>
-                  {proactiveBanner.deliveryMode && (
-                    <span className="rounded bg-amber-400/15 px-1.5 py-[1px] font-mono text-[9px] text-amber-200">
+                  <span>{snapshot.persona.name}惦记着你</span>
+                  {devMode && proactiveBanner.deliveryMode && (
+                    <span className="rounded bg-amber-100 px-1.5 py-[1px] font-mono text-[11px] text-amber-800">
                       {proactiveBanner.deliveryMode}
                     </span>
                   )}
@@ -858,23 +921,23 @@ export const App: React.FC = () => {
                     setProactiveBanner(null);
                     handleSimulateIgnore();
                   }}
-                  aria-label="忽略提醒"
-                  className="text-cream-100/60 hover:text-cream-50"
+                  aria-label="关闭提醒"
+                  className="text-[#7B5443]/60 hover:text-[#3E261C]"
                 >
-                  <X className="h-3.5 w-3.5" />
+                  <X className="h-4 w-4" />
                 </button>
               </div>
-              <p className="mt-1.5 text-[12.5px] leading-relaxed text-cream-100">{proactiveBanner.text}</p>
-              <div className="mt-2.5 flex justify-end gap-2">
+              <p className="mt-1.5 text-[14px] leading-relaxed text-[#3E261C]">{proactiveBanner.text}</p>
+              <div className="mt-3 flex justify-end gap-2">
                 <button
                   type="button"
                   onClick={() => {
                     setProactiveBanner(null);
                     handleSimulateIgnore();
                   }}
-                  className="rounded-full border border-white/15 px-3 py-1 text-[11px] text-cream-100/80 hover:bg-white/10"
+                  className="rounded-full border border-[#EAD8C5] bg-white px-3.5 py-1.5 text-[12px] font-medium text-[#7B5443] hover:bg-[#FFFDF9]"
                 >
-                  先忽略 (+退避)
+                  稍后再说
                 </button>
                 <button
                   type="button"
@@ -885,40 +948,32 @@ export const App: React.FC = () => {
                     setHubOpen(false);
                     setChatOpen(true);
                   }}
-                  className="inline-flex items-center gap-1 rounded-full bg-amber-400 px-3 py-1 text-[11px] font-semibold text-cocoa-900"
+                  className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#F6A94B] to-[#ED8D2B] px-3.5 py-1.5 text-[12px] font-semibold text-white shadow-sm"
                 >
-                  <MessageCircle className="h-3 w-3" />
-                  去聊聊
+                  <MessageCircle className="h-3.5 w-3.5" />
+                  <span>去聊聊</span>
                 </button>
               </div>
             </div>
           </div>
         )}
 
-        {/* Toast Stack */}
-        {toasts.length > 0 && (
-          <div className="pointer-events-none absolute inset-x-4 bottom-[84px] z-50 flex flex-col items-center gap-1.5">
-            {toasts.map((t) => (
-              <div
-                key={t.id}
-                className={`animate-bubble-in inline-flex max-w-[92%] items-center gap-1.5 rounded-full border px-3.5 py-2 text-[11.5px] font-medium shadow-xl backdrop-blur-xl ${
-                  t.tone === 'success'
-                    ? 'border-emerald-300/45 bg-[#0e1f19]/95 text-emerald-100'
-                    : t.tone === 'warn'
-                      ? 'border-amber-300/45 bg-[#23180d]/95 text-amber-100'
-                      : 'border-white/20 bg-[#141720]/90 text-slate-100'
-                }`}
-              >
-                {t.tone === 'success' ? (
-                  <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                ) : t.tone === 'warn' ? (
-                  <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-amber-400" />
-                ) : (
-                  <Info className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
-                )}
-                <span className="truncate">{t.message}</span>
-              </div>
-            ))}
+        {/* Single Warm Cream Toast (Never Stacks, Never Dark Neon) */}
+        {toast && (
+          <div className="pointer-events-none absolute inset-x-4 top-[max(env(safe-area-inset-top),64px)] z-50 flex justify-center">
+            <div
+              key={toast.id}
+              className="animate-bubble-in inline-flex max-w-[90%] items-center gap-2 rounded-full border border-[#EAD6BE] bg-[#FFF8F0]/96 px-4 py-2 text-[12.5px] font-medium text-[#3E261C] shadow-[0_10px_28px_rgba(44,24,12,0.14)] backdrop-blur-xl"
+            >
+              {toast.tone === 'success' ? (
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#ED8D2B]" />
+              ) : toast.tone === 'warn' ? (
+                <TriangleAlert className="h-3.5 w-3.5 shrink-0 text-rose-500" />
+              ) : (
+                <Heart className="h-3.5 w-3.5 shrink-0 fill-[#F6A94B] text-[#F6A94B]" />
+              )}
+              <span className="truncate">{toast.message}</span>
+            </div>
           </div>
         )}
       </div>

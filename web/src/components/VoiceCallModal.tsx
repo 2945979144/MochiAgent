@@ -757,8 +757,8 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       <header className={`relative z-10 flex items-center justify-between px-4 ${topSafeClass}`}>
         <div className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/[0.07] px-3 py-1.5 backdrop-blur-xl">
           <span className={`h-2 w-2 animate-pulse rounded-full ${statusDotClass}`} />
-          <span className="text-[10.5px] font-semibold tracking-wider text-cream-100/90">
-            LIVE VOICE · 实时灵犀通话
+          <span className="text-[12px] font-semibold tracking-wide text-cream-100/90">
+            和{persona.name}语音通话中
           </span>
           <span className="h-3 w-[1px] bg-white/15" />
           <span className="font-mono text-[11.5px] font-semibold text-amber-200 tabular-nums">
@@ -785,8 +785,8 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
           <button
             type="button"
             onClick={handleHangUp}
-            title="结束灵犀通话"
-            aria-label="结束灵犀通话"
+            title="挂断通话"
+            aria-label="挂断通话"
             className="flex h-9 w-9 items-center justify-center rounded-full border border-rose-300/35 bg-rose-500/25 text-rose-100 shadow-lg backdrop-blur-xl transition hover:bg-rose-500/40 active:scale-90"
           >
             <PhoneOff className="h-4 w-4" />
@@ -846,8 +846,8 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
               <span>{phaseText}</span>
             </span>
           ) : (
-            <span className="text-[11px] tracking-wide text-cream-200/45">
-              {ttsEnabled ? '灵犀声线已就绪 · 支持随时轻触打断' : '静音字幕模式 · 轻触右上角可开启朗读'}
+            <span className="text-[12px] tracking-wide text-cream-200/65">
+              {ttsEnabled ? '她在安静听你说 · 随时可以开口' : '静音字幕模式 · 右上角可开启声音'}
             </span>
           )}
         </div>

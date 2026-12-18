@@ -58,6 +58,7 @@ interface HubSheetProps {
   open: boolean;
   initialTab?: HubTab;
   snapshot: AppSnapshotDto;
+  devMode?: boolean;
   onClose: () => void;
   onSavePersona: (persona: PersonaDto) => void;
   onResumeLoop: (loop: MemoryDto) => void;
@@ -75,12 +76,10 @@ interface HubSheetProps {
 }
 
 const HUB_TABS: { id: HubTab; label: string; icon: React.ReactNode }[] = [
-  { id: 'persona', label: '人设', icon: <UserRound className="h-3 w-3" /> },
-  { id: 'loops', label: '关心', icon: <Bell className="h-3 w-3" /> },
-  { id: 'memory', label: '记忆', icon: <BookOpen className="h-3 w-3" /> },
-  { id: 'journal', label: '日常', icon: <CalendarHeart className="h-3 w-3" /> },
-  { id: 'vault', label: '树洞', icon: <Lock className="h-3 w-3" /> },
-  { id: 'overlay', label: '桌宠', icon: <PictureInPicture2 className="h-3 w-3" /> },
+  { id: 'journal', label: '她的日常', icon: <CalendarHeart className="h-3.5 w-3.5" /> },
+  { id: 'memory', label: '她记得的', icon: <BookOpen className="h-3.5 w-3.5" /> },
+  { id: 'loops', label: '她惦记的', icon: <Bell className="h-3.5 w-3.5" /> },
+  { id: 'vault', label: '悄悄话', icon: <Lock className="h-3.5 w-3.5" /> },
 ];
 
 type MemoryFilter = 'all' | 'semantic' | 'episodic' | 'milestone' | 'superseded';
@@ -170,8 +169,9 @@ const MOCK_DOCK_ICONS: { gradient: string; icon: React.ReactNode; label: string 
 
 export const HubSheet: React.FC<HubSheetProps> = ({
   open,
-  initialTab = 'persona',
+  initialTab = 'memory',
   snapshot,
+  devMode = false,
   onClose,
   onSavePersona,
   onResumeLoop,
@@ -239,7 +239,9 @@ export const HubSheet: React.FC<HubSheetProps> = ({
 
   useEffect(() => {
     if (open) {
-      setTab(initialTab);
+      const validTab: HubTab =
+        initialTab === 'persona' || initialTab === 'overlay' ? 'memory' : initialTab;
+      setTab(validTab);
       setPersonaDraft(snapshot.persona);
     }
   }, [open, initialTab]);
@@ -296,8 +298,22 @@ export const HubSheet: React.FC<HubSheetProps> = ({
   const moodMeta = getMoodMeta(snapshot.affect.mood);
   const tier = getAffinityTier(snapshot.affect.affinity);
 
+  const isFirstTimePin = snapshot.hasCustomPin === false;
+
   // Vault PIN handlers
   const tryUnlock = (code: string) => {
+    if (isFirstTimePin) {
+      const setRes = bridge.updateSecretPin('0000', code);
+      if (setRes.ok) {
+        const res = bridge.getSecrets(code);
+        setUnlockedPin(code);
+        setSecrets(res.secrets ?? []);
+        setPinError('');
+        setPinInput('');
+        onToast('树洞小锁设好啦', 'success');
+        return;
+      }
+    }
     const res = bridge.getSecrets(code);
     if (res.ok) {
       setUnlockedPin(code);
@@ -305,7 +321,7 @@ export const HubSheet: React.FC<HubSheetProps> = ({
       setPinError('');
       setPinInput('');
     } else {
-      setPinError(res.error || '保护码不正确');
+      setPinError(res.error || '口令不太对哦，再试一次吧');
       setPinInput('');
     }
   };
@@ -331,7 +347,7 @@ export const HubSheet: React.FC<HubSheetProps> = ({
       if (typeof res.secretCount === 'number') {
         onSecretCountChange(res.secretCount);
       }
-      onToast('已封存进悄悄话树洞（检索层硬隔离）', 'success');
+      onToast('已悄悄收进树洞里', 'success');
     } else {
       onToast(res.error || '封存失败', 'warn');
     }
@@ -417,29 +433,29 @@ export const HubSheet: React.FC<HubSheetProps> = ({
 
   return (
     <div className="animate-fade-in absolute inset-0 z-30 flex flex-col bg-[#1b100b]/50 backdrop-blur-sm">
-      <div className={`flex h-full w-full flex-col overflow-hidden bg-[#FCF9F4] ${topPad}`}>
+      <div className={`cream-paper flex h-full w-full flex-col overflow-hidden ${topPad}`}>
         {/* Editorial Header */}
         <div className="flex shrink-0 items-center justify-between px-4 pb-3">
           <div>
-            <h2 className="text-[17.5px] font-semibold tracking-[-0.015em] text-[#2B1A12]">
-              {snapshot.persona.name}的陪伴手账
+            <h2 className="font-round text-[18px] font-bold tracking-[-0.01em] text-[#3E261C]">
+              {snapshot.persona.name}写给你的手账
             </h2>
-            <p className="mt-0.5 text-[11px] text-[#7B5443]/80">
-              相识于 {snapshot.room.metDate} · {snapshot.memories.length} 条长期记忆 · {snapshot.secretCount} 封私密树洞
+            <p className="mt-0.5 text-[12px] text-[#7B5443]">
+              在一起的第 {snapshot.room.companionDays} 天 · {tier.title}
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
             aria-label="关闭手账"
-            className="flex h-8 w-8 items-center justify-center rounded-full border border-[#EADFD4] bg-white/85 text-[#5D3C2E] transition hover:bg-white active:scale-90"
+            className="flex h-9 w-9 items-center justify-center rounded-full border border-[#EADACA] bg-white/90 text-[#5D3C2E] transition hover:bg-white active:scale-90"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* 6-Tab Editorial Strip */}
-        <div className="grid shrink-0 grid-cols-6 gap-1 border-b border-[#EADFD4]/85 px-3 pb-2.5">
+        {/* 4-Tab Content Strip */}
+        <div className="grid shrink-0 grid-cols-4 gap-1.5 border-b border-[#EADACA] px-4 pb-3">
           {HUB_TABS.map((t) => {
             const active = tab === t.id;
             return (
@@ -450,20 +466,16 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                   cozyAudio.playTap();
                   setTab(t.id);
                 }}
-                className={`relative inline-flex items-center justify-center gap-0.5 rounded-full border px-1 py-1.5 text-[11px] font-semibold transition ${
+                className={`relative inline-flex items-center justify-center gap-1 rounded-full border px-2 py-2 text-[12px] font-semibold transition ${
                   active
-                    ? 'border-[#382218] bg-[#382218] text-[#FFFBF7] shadow-[0_4px_12px_rgba(56,34,24,0.2)]'
-                    : 'border-[#EADFD4] bg-white/85 text-[#5D3C2E] hover:border-[#D7C3AF]'
+                    ? 'border-[#F6A94B] bg-[#FFF4E4] text-[#3E261C] shadow-sm'
+                    : 'border-[#EFE0CE] bg-white/88 text-[#5D3C2E] hover:border-[#DEC5AC]'
                 }`}
               >
                 {t.icon}
                 <span className="truncate">{t.label}</span>
                 {t.id === 'loops' && activeLoopsCount > 0 && (
-                  <span
-                    className={`absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full px-1 text-[9px] font-bold shadow-sm ${
-                      active ? 'bg-amber-400 text-[#2B1A12]' : 'bg-gradient-to-br from-amber-500 to-rose-500 text-white'
-                    }`}
-                  >
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[16px] items-center justify-center rounded-full bg-[#ED8D2B] px-1 text-[11px] font-bold text-white shadow-sm">
                     {activeLoopsCount}
                   </span>
                 )}
@@ -638,15 +650,13 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                                   {loop.content}
                                 </p>
                                 <span
-                                  className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                  className={`shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
                                     resolved
                                       ? 'bg-emerald-50 text-emerald-700'
-                                      : urgencyPct >= 75
-                                        ? 'bg-rose-50 text-rose-700'
-                                        : 'bg-amber-50 text-amber-800'
+                                      : 'bg-amber-50 text-amber-800'
                                   }`}
                                 >
-                                  {resolved ? '已闭环' : `牵挂度 ${urgencyPct}%`}
+                                  {resolved ? '已完成' : '一直惦记着'}
                                 </span>
                               </div>
                               <div className="mt-2.5 flex items-center justify-between gap-2">
@@ -692,13 +702,14 @@ export const HubSheet: React.FC<HubSheetProps> = ({
               <div className="rounded-2xl border border-amber-300/75 bg-gradient-to-br from-[#FFFBF4] via-[#FFFDF9] to-[#F8EFE2] p-3.5 shadow-[0_6px_20px_rgba(180,120,40,0.08)]">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
-                    <Sparkles className="h-3.5 w-3.5 text-amber-600" />
-                    <span className="text-[13px] font-semibold text-[#2B1A12]">
-                      常驻核心画像 (Core Memory)
+                    <Sparkles className="h-4 w-4 text-[#ED8D2B]" />
+                    <span className="font-hand text-[14.5px] font-semibold text-[#3E261C]">
+                      {snapshot.persona.name}一直记在心上的事
                     </span>
                   </div>
-                  <span className="rounded-full border border-amber-300/70 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900">
-                    {snapshot.coreMemory?.relationshipStage || '常驻注入 · 跨轮守护'}
+                  <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-900">
+                    <Heart className="h-3 w-3 fill-rose-400 text-rose-400" />
+                    <span>{tier.title}</span>
                   </span>
                 </div>
 
@@ -737,8 +748,8 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                       );
                     })
                   ) : (
-                    <p className="rounded-xl border border-dashed border-[#E2D4C5] bg-white/60 px-3 py-2 text-[11px] text-[#7B5443]/75">
-                      与{snapshot.persona.name}提及饮食忌口、核心喜好后，将永久钉在此处跨轮提醒。
+                    <p className="rounded-xl border border-dashed border-[#E2D4C5] bg-white/60 px-3 py-2 text-[12px] text-[#7B5443]/75">
+                      多和{snapshot.persona.name}聊聊天，你喜欢的口味和小习惯都会被她记在这里哦。
                     </p>
                   )}
                 </div>
@@ -767,14 +778,9 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                           alt={pm.content}
                           className="h-24 w-full rounded-lg border border-white/80 object-cover shadow-sm"
                         />
-                        <p className="mt-1.5 line-clamp-1 text-[11px] font-semibold text-[#2B1A12]">
+                        <p className="mt-1.5 line-clamp-1 text-[12px] font-semibold text-[#3E261C]">
                           {pm.content}
                         </p>
-                        {pm.visualSummary && (
-                          <p className="mt-0.5 line-clamp-1 text-[9.5px] text-[#7B5443]/75">
-                            {pm.visualSummary}
-                          </p>
-                        )}
                       </div>
                     ))}
                   </div>
@@ -789,7 +795,7 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                     type="text"
                     value={memQuery}
                     onChange={(e) => setMemQuery(e.target.value)}
-                    placeholder="检索长期记忆（私密树洞已隔离）…"
+                    placeholder="找找她记下的小事…"
                     className="ml-2 min-w-0 flex-1 bg-transparent text-[12.5px] text-[#2B1A12] placeholder:text-[#7B5443]/45 focus:outline-none"
                   />
                   {memQuery && (
@@ -919,12 +925,12 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                               {typeLabel}
                             </span>
                             {isSuperseded && (
-                              <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[9.5px] font-semibold text-stone-600">
+                              <span className="rounded-full bg-stone-200 px-2 py-0.5 text-[11px] font-semibold text-stone-600">
                                 已随近况更新
                               </span>
                             )}
-                            {m.topicKey && (
-                              <span className="font-mono text-[9.5px] text-[#7B5443]/55">#{m.topicKey}</span>
+                            {devMode && m.topicKey && (
+                              <span className="font-mono text-[11px] text-[#7B5443]/55">#{m.topicKey}</span>
                             )}
                           </div>
                           {confirmDeleteId === m.id ? (
@@ -982,17 +988,15 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                           </div>
                         )}
 
-                        <div className="mt-2.5 flex items-center justify-between text-[10px] text-[#7B5443]/60">
+                        <div className="mt-2.5 flex items-center justify-between text-[11px] text-[#7B5443]/70">
                           <div className="flex flex-wrap gap-1">
                             {m.tags.slice(0, 3).map((tag, i) => (
-                              <span key={i} className="rounded-md bg-[#F7F1E8] px-1.5 py-0.5 text-[#6B4B3A]">
+                              <span key={i} className="rounded-md bg-[#F7F1E8] px-2 py-0.5 text-[#6B4B3A]">
                                 {tag}
                               </span>
                             ))}
                           </div>
-                          <span className="font-mono">
-                            权重 {m.importance.toFixed(2)} · 回忆 {m.accessCount} 次 · {formatRelativeTime(m.createdAt)}
-                          </span>
+                          <span>{formatRelativeTime(m.createdAt)}</span>
                         </div>
                       </div>
                     );
@@ -1005,31 +1009,25 @@ export const HubSheet: React.FC<HubSheetProps> = ({
           {/* 4. JOURNAL */}
           {tab === 'journal' && (
             <div className="space-y-4">
-              {/* Live Affect Summary Strip */}
-              <div className="grid grid-cols-4 gap-2 rounded-2xl border border-[#EADFD4] bg-white/95 p-3 shadow-[0_4px_16px_rgba(40,22,12,0.04)]">
+              {/* Warm Status Summary Strip (Zero Raw Scores or English Levels) */}
+              <div className="grid grid-cols-3 gap-2 rounded-2xl border border-[#EADFD4] bg-white/95 p-3 shadow-[0_4px_16px_rgba(40,22,12,0.04)]">
                 <div className="text-center">
-                  <div className="text-[10px] text-[#7B5443]/70">此刻心绪</div>
-                  <div className="mt-1 text-[12px] font-semibold text-[#2B1A12]">
+                  <div className="text-[11px] text-[#7B5443]/75">此刻心情</div>
+                  <div className="mt-1 text-[13px] font-semibold text-[#3E261C]">
                     {moodMeta.emoji} {moodMeta.label}
                   </div>
                 </div>
                 <div className="text-center">
-                  <div className="text-[10px] text-[#7B5443]/70">羁绊等级</div>
-                  <div className="mt-1 inline-flex items-center gap-0.5 font-mono text-[12px] font-semibold text-rose-600">
-                    <Heart className="h-3 w-3 fill-rose-500 text-rose-500" />
-                    {tier.level}
+                  <div className="text-[11px] text-[#7B5443]/75">我们的关系</div>
+                  <div className="mt-1 inline-flex items-center gap-1 text-[13px] font-semibold text-rose-600">
+                    <Heart className="h-3.5 w-3.5 fill-rose-400 text-rose-400" />
+                    <span>{tier.title}</span>
                   </div>
                 </div>
                 <div className="text-center">
-                  <div className="text-[10px] text-[#7B5443]/70">活力值</div>
-                  <div className="mt-1 font-mono text-[12px] font-semibold text-emerald-700">
-                    {Math.round(snapshot.affect.energy)}%
-                  </div>
-                </div>
-                <div className="text-center">
-                  <div className="text-[10px] text-[#7B5443]/70">饱腹度</div>
-                  <div className="mt-1 font-mono text-[12px] font-semibold text-amber-700">
-                    {Math.round(snapshot.affect.hunger)}%
+                  <div className="text-[11px] text-[#7B5443]/75">她的状态</div>
+                  <div className="mt-1 text-[13px] font-semibold text-[#D67518]">
+                    {snapshot.affect.hunger >= 60 ? '肚子饱饱' : '有点小饿'}
                   </div>
                 </div>
               </div>
@@ -1066,11 +1064,11 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                   <div className="flex h-12 w-12 items-center justify-center rounded-2xl border border-[#E6DCF5] bg-[#F6F2FC] text-violet-700 shadow-sm">
                     <Lock className="h-5 w-5" />
                   </div>
-                  <h3 className="mt-3 text-[16.5px] font-semibold tracking-[-0.01em] text-[#2B1A12]">
-                    悄悄话私密树洞
+                  <h3 className="mt-3 font-round text-[17px] font-bold text-[#3E261C]">
+                    {isFirstTimePin ? '给树洞设一把 4 位数字小锁' : '输入 4 位口令打开树洞'}
                   </h3>
-                  <p className="mt-1 text-[11.5px] text-[#7B5443]/75">
-                    端侧数据库物理隔离 · 日常对话与桌宠绝不触碰
+                  <p className="mt-1 text-[12px] text-[#7B5443]">
+                    写在这里的悄悄话，只属于我们两个人
                   </p>
 
                   {/* 4 PIN dots */}
@@ -1124,17 +1122,16 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                     </button>
                   </div>
 
-                  <p className="mt-4 text-[11px] text-[#7B5443]/70">
-                    初始保护码 <span className="font-mono font-semibold text-[#2B1A12]">0000</span>，可随时修改
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowChangePin((v) => !v)}
-                    className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-[#5D3C2E] underline-offset-4 hover:underline"
-                  >
-                    <KeyRound className="h-3 w-3" />
-                    修改保护码
-                  </button>
+                  {!isFirstTimePin && (
+                    <button
+                      type="button"
+                      onClick={() => setShowChangePin((v) => !v)}
+                      className="mt-4 inline-flex items-center gap-1 text-[12px] font-medium text-[#5D3C2E] underline-offset-4 hover:underline"
+                    >
+                      <KeyRound className="h-3.5 w-3.5" />
+                      修改树洞口令
+                    </button>
+                  )}
 
                   {showChangePin && (
                     <form onSubmit={handleUpdatePin} className="mt-3 w-full max-w-[240px] space-y-2 text-left">
@@ -1165,14 +1162,14 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                 </div>
               ) : (
                 <div className="space-y-3">
-                  {/* Security Isolation Badge */}
-                  <div className="flex items-start justify-between gap-2 rounded-2xl border border-[#E3D8F4] bg-[#F8F5FD] p-3 text-[#3B2667]">
+                  {/* Warm Treehole Promise Card */}
+                  <div className="flex items-start justify-between gap-2 rounded-2xl border border-[#EFE0CE] bg-[#FFF8F0] p-3.5 text-[#5D3C2E]">
                     <div className="flex items-start gap-2">
-                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-violet-600" />
-                      <div className="text-[11px] leading-snug">
-                        <div className="font-semibold">私密检索层硬隔离已启用</div>
-                        <p className="mt-0.5 text-[#533A82]/85">
-                          日常对话、桌面悬浮窗与主动关怀均在数据库层强制排除树洞记忆。
+                      <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-[#ED8D2B]" />
+                      <div className="text-[12px] leading-snug">
+                        <div className="font-semibold text-[#3E261C]">只属于我们两个人的小树洞</div>
+                        <p className="mt-0.5 text-[#7B5443]">
+                          这里写下的话我会替你悄悄锁好，平时聊天也绝不往外提半个字。
                         </p>
                       </div>
                     </div>
@@ -1182,10 +1179,10 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                         setUnlockedPin(null);
                         setSecrets([]);
                       }}
-                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#E3D8F4] bg-white px-2.5 py-1 text-[10.5px] font-semibold text-violet-700 shadow-sm active:scale-95"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#EAD8C5] bg-white px-3 py-1 text-[11.5px] font-semibold text-[#5D3C2E] shadow-sm active:scale-95"
                     >
                       <Unlock className="h-3 w-3" />
-                      锁定
+                      锁上
                     </button>
                   </div>
 
@@ -1199,24 +1196,28 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                       value={secretDraft}
                       onChange={(e) => setSecretDraft(e.target.value)}
                       placeholder={`写一句只给${snapshot.persona.name}听的悄悄话…`}
-                      className="w-full resize-none bg-transparent text-[13.5px] leading-relaxed text-[#2B1A12] placeholder:text-[#7B5443]/45 focus:outline-none"
+                      className="w-full resize-none bg-transparent text-[14px] leading-relaxed text-[#3E261C] placeholder:text-[#7B5443]/45 focus:outline-none"
                     />
                     <div className="mt-2 flex items-center justify-between border-t border-[#F0E6DC] pt-2.5">
-                      <button
-                        type="button"
-                        onClick={() => onOpenRagAudit(secrets[0]?.content.slice(0, 6) || '紧张')}
-                        className="inline-flex items-center gap-1 text-[10.5px] font-medium text-violet-700 hover:underline"
-                      >
-                        在检索审计台验证零泄露
-                        <ArrowRight className="h-3 w-3" />
-                      </button>
+                      {devMode ? (
+                        <button
+                          type="button"
+                          onClick={() => onOpenRagAudit(secrets[0]?.content.slice(0, 6) || '深夜')}
+                          className="inline-flex items-center gap-1 text-[11px] font-medium text-[#7B5443] hover:underline"
+                        >
+                          验证检索隔离
+                          <ArrowRight className="h-3 w-3" />
+                        </button>
+                      ) : (
+                        <span className="text-[11.5px] text-[#7B5443]/70">她会安静听你说完</span>
+                      )}
                       <button
                         type="submit"
                         disabled={!secretDraft.trim()}
-                        className="inline-flex items-center gap-1 rounded-full bg-[#382218] px-3.5 py-1.5 text-[11.5px] font-semibold text-[#FFFBF7] shadow-sm transition hover:brightness-110 disabled:opacity-40"
+                        className="inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-[#F6A94B] to-[#ED8D2B] px-4 py-1.5 text-[12.5px] font-semibold text-white shadow-sm transition hover:brightness-105 disabled:opacity-40"
                       >
                         <Send className="h-3 w-3" />
-                        封存心事
+                        藏进树洞
                       </button>
                     </div>
                   </form>

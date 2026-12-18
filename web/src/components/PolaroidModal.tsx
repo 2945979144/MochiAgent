@@ -675,10 +675,10 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
       ctx.stroke();
 
       // Left Footer: DAY X · WITH PERSONA + Affinity & Theme subline
-      ctx.font = '700 21px "JetBrains Mono", "PingFang SC", sans-serif';
+      ctx.font = '700 21px "PingFang SC", sans-serif';
       ctx.fillStyle = '#4A2E21';
       ctx.textBaseline = 'alphabetic';
-      ctx.fillText(`DAY ${room.companionDays} · WITH ${persona.name}`, marginLeft, 1060);
+      ctx.fillText(`第 ${room.companionDays} 天 · 和${persona.name}在一起`, marginLeft, 1060);
 
       ctx.font = '500 17px "PingFang SC", "Hiragino Sans GB", sans-serif';
       ctx.fillStyle = '#8C6653';
@@ -946,9 +946,9 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
             <Camera className="h-4 w-4" />
           </span>
           <div>
-            <h2 className="text-[15.5px] font-semibold text-cream-50">灵犀拍立得纪念馆</h2>
-            <p className="text-[10.5px] text-cream-200/65">
-              880×1140 高清馆藏级相纸 · 实时定制寄语
+            <h2 className="text-[16px] font-semibold text-cream-50">拍立得纪念卡</h2>
+            <p className="text-[11.5px] text-cream-200/75">
+              留住今天的小屋时光 · 写一句手账寄语
             </p>
           </div>
         </div>
@@ -1201,7 +1201,7 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
             className="inline-flex items-center justify-center gap-1.5 rounded-2xl bg-gradient-to-r from-[#3A2218] via-[#4D2E20] to-[#3A2218] py-3 text-[13px] font-semibold text-cream-50 shadow-[0_8px_20px_rgba(42,24,16,0.28)] transition hover:brightness-110 active:scale-[0.98] disabled:opacity-60"
           >
             <Download className="h-4 w-4 text-amber-300" />
-            <span>保存高清拍立得 PNG</span>
+            <span>保存拍立得相片</span>
           </button>
 
           <button

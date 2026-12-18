@@ -10,7 +10,7 @@ export interface EconomyState {
   totalFocusMinutes: number;
 }
 
-const STORAGE_KEY = 'mochi_economy_v2';
+const STORAGE_KEY = 'mochi_economy_v3';
 
 function todayKey(): string {
   const d = new Date();
@@ -18,6 +18,16 @@ function todayKey(): string {
 }
 
 const DEFAULT_ECONOMY: EconomyState = {
+  honeyDrops: 120,
+  isPlus: false,
+  plan: 'free',
+  lastCheckInDate: '',
+  unlockedOutfits: ['classic_cream', 'berry_pink'],
+  unlockedThemes: ['sunset', 'rainy'],
+  totalFocusMinutes: 0,
+};
+
+const DEMO_ECONOMY: EconomyState = {
   honeyDrops: 180,
   isPlus: false,
   plan: 'free',
@@ -94,6 +104,10 @@ export function saveEconomy(state: EconomyState): EconomyState {
 
 export function resetEconomy(): EconomyState {
   return saveEconomy({ ...DEFAULT_ECONOMY });
+}
+
+export function loadDemoEconomy(): EconomyState {
+  return saveEconomy({ ...DEMO_ECONOMY });
 }
 
 export function isCheckedInToday(state: EconomyState): boolean {

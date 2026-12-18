@@ -117,10 +117,10 @@ object AffectEngine {
     }
 
     fun affinityTier(affinity: Double): String = when {
-        affinity >= 85 -> "Lv.5 灵魂共振"
-        affinity >= 65 -> "Lv.4 默契挚友"
-        affinity >= 45 -> "Lv.3 贴心拍档"
-        affinity >= 25 -> "Lv.2 温暖熟络"
-        else -> "Lv.1 初次相遇"
+        affinity >= 85 -> "朝夕相伴"
+        affinity >= 65 -> "默契挚友"
+        affinity >= 45 -> "贴心知己"
+        affinity >= 25 -> "渐渐熟络"
+        else -> "初次相遇"
     }
 }

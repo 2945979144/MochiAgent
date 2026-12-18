@@ -120,16 +120,17 @@ class CognitiveOrchestrator(
             ))
         }
 
+        val typingDetail = "${persona.name}正在打字…"
         // 1. Perception
         val pStart = offset()
-        emitStatus("perceiving", "感知当前语境与情绪…")
+        emitStatus("perceiving", typingDetail)
         val (fgPkg, fgMin) = runCatching { readForegroundApp() }.getOrDefault("" to 0)
         val fgLabel = if (settings.enableUsageStats && fgPkg.isNotBlank()) "${Catalog.appLabel(fgPkg)}（${fgMin}m）" else "未开启/仅本地隐私模式"
         spans.add(TraceSpanDto("Perception", "perception", pStart, (offset() - pStart).coerceAtLeast(2), detail = "source=$source · $fgLabel"))
 
         // 2. Hybrid Retrieval (with SQL-layer secret exclusion)
         val rStart = offset()
-        emitStatus("retrieving", "混合检索长期记忆…")
+        emitStatus("retrieving", typingDetail)
         val searchRes = repo.searchMemories(
             query = visibleInput,
             currentValence = startAffect.valence,
@@ -180,7 +181,7 @@ class CognitiveOrchestrator(
         // 4. Bounded ReAct Tool Loop (max 4 rounds)
         for (round in 0 until 4) {
             val lStart = offset()
-            emitStatus("thinking", if (round == 0) "正在思考回复与工具决策…" else "整合工具结果生成回复…")
+            emitStatus("thinking", typingDetail)
             val req = LlmRequest(
                 messages = messages,
                 tools = if (round < 3) toolsSchema else null,
@@ -238,7 +239,7 @@ class CognitiveOrchestrator(
             // Execute each tool call with self-healing error feedback
             for (tc in resp.toolCalls) {
                 val tStart = offset()
-                emitStatus("tool_calling", "执行工具：${tc.name}", tc.name)
+                emitStatus("tool_calling", typingDetail, tc.name)
                 val exec = toolRegistry.execute(tc.name, tc.argumentsJson, repo.getAffect(), persona)
                 val dur = (offset() - tStart).coerceAtLeast(2)
                 toolLogs.add(ToolCallLogDto(tc.id, tc.name, tc.argumentsJson, exec.resultJson, exec.ok, dur))
@@ -256,7 +257,7 @@ class CognitiveOrchestrator(
         }
 
         val replyText = finalReply?.takeIf { it.isNotBlank() } ?: "嗯嗯，我听见啦～"
-        emitStatus("responding", "同步表达到小屋与桌宠…")
+        emitStatus("responding", typingDetail)
 
         val endAffect = repo.getAffect()
         val finalMood = suggestedMood ?: endAffect.mood

@@ -57,21 +57,23 @@ class MochiNativeBridge(
     @JavascriptInterface
     fun getSecrets(pin: String): String {
         if (pin != runtime.repo.getSecretPin()) {
-            return JSONObject().put("ok", false).put("error", "密码不正确，默认演示密码为 0000").toString()
+            return JSONObject().put("ok", false).put("error", "口令不太对哦，再试一次吧").toString()
         }
         return JsonCodec.toJson(mapOf("ok" to true, "secrets" to runtime.repo.getSecrets()))
     }
 
     @JavascriptInterface
     fun updateSecretPin(oldPin: String, newPin: String): String {
-        if (oldPin != runtime.repo.getSecretPin()) {
-            return JSONObject().put("ok", false).put("error", "旧密码不正确").toString()
+        if (runtime.repo.hasCustomPin() && oldPin != runtime.repo.getSecretPin()) {
+            return JSONObject().put("ok", false).put("error", "原口令不正确").toString()
         }
         val clean = newPin.trim()
         if (clean.length != 4 || clean.any { !it.isDigit() }) {
-            return JSONObject().put("ok", false).put("error", "请输入 4 位数字密码").toString()
+            return JSONObject().put("ok", false).put("error", "请输入 4 位数字口令").toString()
         }
-        runtime.repo.setSecretPin(clean)
+        runtime.repo.setSecretPin(clean, markCustom = true)
+        val snap = runtime.buildSnapshot()
+        AgentEventBus.emit("snapshot", mapOf("data" to snap))
         return JSONObject().put("ok", true).toString()
     }
 
@@ -127,7 +129,7 @@ class MochiNativeBridge(
             model = incoming.model.trim().ifEmpty { "deepseek-chat" }
         )
         runtime.repo.saveSettings(merged)
-        AgentEventBus.toast("配置已保存（当前模式：${effectiveModeLabel(merged)}）", "success")
+        AgentEventBus.toast("设置已保存", "success")
         return JsonCodec.toJson(mapOf("ok" to true, "settings" to runtime.repo.getSettings()))
     }
 
@@ -180,7 +182,28 @@ class MochiNativeBridge(
         runtime.repo.resetDemoDataKeepKey()
         val snap = runtime.buildSnapshot()
         AgentEventBus.emit("snapshot", mapOf("data" to snap))
-        AgentEventBus.toast("演示数据已重置（API Key 已保留）", "info")
+        return JSONObject().put("ok", true).toString()
+    }
+
+    @JavascriptInterface
+    fun completeOnboarding(payloadJson: String): String {
+        val obj = runCatching { JSONObject(payloadJson) }.getOrDefault(JSONObject())
+        runtime.repo.completeOnboarding(
+            userNicknameRaw = obj.optString("userNickname", ""),
+            petNameRaw = obj.optString("petName", "麻薯"),
+            recentState = obj.optString("recentState", "chat")
+        )
+        val snap = runtime.buildSnapshot()
+        AgentEventBus.emit("snapshot", mapOf("data" to snap))
+        return JsonCodec.toJson(mapOf("ok" to true, "snapshot" to snap))
+    }
+
+    @JavascriptInterface
+    fun loadDemoArchive(): String {
+        runtime.repo.loadDemoArchiveKeepKey()
+        val snap = runtime.buildSnapshot()
+        AgentEventBus.emit("snapshot", mapOf("data" to snap))
+        AgentEventBus.toast("已载入演示存档", "success")
         return JSONObject().put("ok", true).toString()
     }
 

@@ -4,7 +4,7 @@ data class PersonaDto(
     val id: String = "default",
     val presetKey: String = "gentle", // gentle | tsundere | genki | custom
     val name: String = "麻薯",
-    val userNickname: String = "阿眠",
+    val userNickname: String = "",
     val tagline: String = "软糯治愈 · 记得你每句小事",
     val personality: String = "温柔粘人、软乎乎的治愈系伴侣，总爱偷看窗边晚霞、收集你随口提过的小愿望。说话自然口语化，偶尔撒娇，在你疲惫时悄悄递上暖心的安慰，不会说教，也不会一口气输出大段说教或机械列表。",
     val backstory: String = "住在你手机与桌面的暖光小屋里的小熊耳少女。平时喜欢听着雨声发呆、偷偷研究蜂蜜松饼配方、把和你聊过的约定记在纸页微微发黄的手账本里，最期待你忙完后回家和她打声招呼。",
@@ -59,11 +59,11 @@ data class TimerDto(
 data class RoomDto(
     val theme: String = "sunset", // sunset | sakura | starry | rainy
     val outfit: String = "classic_cream", // classic_cream | berry_pink | lavender_night
-    val placedGifts: List<String> = listOf("retro_console"),
+    val placedGifts: List<String> = emptyList(),
     val timer: TimerDto = TimerDto(),
     val statusPill: String = "窗边等晚霞",
-    val companionDays: Int = 12,
-    val metDate: String = "2026-12-06"
+    val companionDays: Int = 1,
+    val metDate: String = ""
 )
 
 data class ToolBadgeDto(
@@ -81,8 +81,8 @@ data class CoreTripleDto(
 )
 
 data class CoreMemoryDto(
-    val relationshipStage: String = "Stage 2 · 温暖熟络",
-    val userSummary: String = "喜欢橘粉晚霞与雨夜暖灯氛围，习惯和麻薯分享日常愿望与疲惫时刻。",
+    val relationshipStage: String = "初次相遇",
+    val userSummary: String = "",
     val triples: List<CoreTripleDto> = emptyList(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -299,6 +299,8 @@ data class PersonaPresetDto(
 
 data class AppSnapshotDto(
     val isNativeAndroid: Boolean = true,
+    val onboarded: Boolean = false,
+    val hasCustomPin: Boolean = false,
     val persona: PersonaDto,
     val affect: AffectDto,
     val room: RoomDto,

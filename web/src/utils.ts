@@ -5,13 +5,22 @@ export function mediaUrl(filename: string): string {
   return `./media/${clean}`;
 }
 
+const OUTFIT_MOOD_ASSETS_READY = false;
+
 export function getMochiSprite(mood: Mood, outfit: OutfitId): string {
-  if (mood === 'idle') {
-    if (outfit === 'berry_pink') return mediaUrl('mochi_outfit_berry.png');
-    if (outfit === 'lavender_night') return mediaUrl('mochi_outfit_lavender.png');
-    return mediaUrl('mochi_idle.png');
-  }
   const validMoods: Mood[] = ['happy', 'shy', 'thinking', 'sassy', 'sleepy'];
+  if (outfit === 'berry_pink') {
+    if (OUTFIT_MOOD_ASSETS_READY && validMoods.includes(mood)) {
+      return mediaUrl(`mochi_berry_${mood}.png`);
+    }
+    return mediaUrl('mochi_outfit_berry.png');
+  }
+  if (outfit === 'lavender_night') {
+    if (OUTFIT_MOOD_ASSETS_READY && validMoods.includes(mood)) {
+      return mediaUrl(`mochi_lavender_${mood}.png`);
+    }
+    return mediaUrl('mochi_outfit_lavender.png');
+  }
   if (validMoods.includes(mood)) {
     return mediaUrl(`mochi_${mood}.png`);
   }
@@ -105,12 +114,57 @@ export function getAffinityTier(affinity: number): {
   level: string;
   title: string;
   full: string;
+  stage: number;
 } {
-  if (affinity >= 85) return { level: 'Lv.5', title: '灵魂共振', full: 'Lv.5 灵魂共振' };
-  if (affinity >= 65) return { level: 'Lv.4', title: '默契挚友', full: 'Lv.4 默契挚友' };
-  if (affinity >= 45) return { level: 'Lv.3', title: '贴心拍档', full: 'Lv.3 贴心拍档' };
-  if (affinity >= 25) return { level: 'Lv.2', title: '温暖熟络', full: 'Lv.2 温暖熟络' };
-  return { level: 'Lv.1', title: '初次相遇', full: 'Lv.1 初次相遇' };
+  if (affinity >= 85) return { level: '第五阶段', title: '朝夕相伴', full: '朝夕相伴', stage: 5 };
+  if (affinity >= 65) return { level: '第四阶段', title: '默契挚友', full: '默契挚友', stage: 4 };
+  if (affinity >= 45) return { level: '第三阶段', title: '贴心知己', full: '贴心知己', stage: 3 };
+  if (affinity >= 25) return { level: '第二阶段', title: '渐渐熟络', full: '渐渐熟络', stage: 2 };
+  return { level: '第一阶段', title: '初次相遇', full: '初次相遇', stage: 1 };
+}
+
+export function toHomeBubbleSnippet(raw: string): string {
+  const cleaned = raw
+    .replace(/[*_`~#]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (!cleaned) return '';
+  const chars = Array.from(cleaned);
+  if (chars.length <= 20) return cleaned;
+
+  // Prefer ending naturally at the first short clause/sentence boundary if <= 20 chars
+  const clauseMatch = cleaned.match(/^[^。！？!?～~\n]+[。！？!?～~]?/);
+  if (clauseMatch) {
+    const firstSentence = clauseMatch[0].trim();
+    if (Array.from(firstSentence).length <= 20) {
+      return firstSentence;
+    }
+    const commaParts = firstSentence.split(/[，,、；;]/);
+    if (commaParts[0]) {
+      const sub = commaParts[0].trim();
+      const subLen = Array.from(sub).length;
+      if (subLen >= 5 && subLen <= 19) {
+        return `${sub}～`;
+      }
+    }
+  }
+  return `${chars.slice(0, 19).join('')}…`;
+}
+
+export function getDefaultThemeByHour(hour = new Date().getHours()): {
+  theme: 'sunset' | 'sakura' | 'starry' | 'rainy';
+  statusPill: string;
+} {
+  if (hour >= 6 && hour < 11) {
+    return { theme: 'sakura', statusPill: '晒着晨光伸懒腰' };
+  }
+  if (hour >= 11 && hour < 16) {
+    return { theme: 'sunset', statusPill: '窝在暖阳里发呆' };
+  }
+  if (hour >= 16 && hour < 20) {
+    return { theme: 'sunset', statusPill: '窗边等晚霞' };
+  }
+  return { theme: 'starry', statusPill: '守着小台灯等你' };
 }
 
 export function getTimeGreeting(): string {

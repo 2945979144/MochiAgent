@@ -31,9 +31,9 @@ object ContextAssembler {
     ): AssembledContext {
         val timeStr = SimpleDateFormat("yyyy-MM-dd HH:mm (EEE)", Locale.CHINA).format(Date(nowMs))
         val surfaceRule = when (source) {
-            "overlay" -> "当前交互界面：【手机桌面悬浮窗气泡】。回复必须极简灵动、有呼吸感，控制在 1-2 句（约 15-48 字），绝不写长段落。"
-            "proactive" -> "当前交互界面：【后台主动关心提醒】。自然切入记挂的事，低打扰、不压迫，控制在 1-2 句（约 18-50 字）。"
-            else -> "当前交互界面：【小屋聊天窗口】。回复温暖自然、口语化，控制在 2-4 句（约 25-110 字），绝不写成客服模板或冗长要点。"
+            "overlay" -> "当前交互界面：【手机桌面悬浮窗气泡】。回复必须极简灵动、有呼吸感，控制在 1-2 句（约 12-30 字），绝不写长段落。"
+            "proactive" -> "当前交互界面：【后台主动关心提醒】。自然切入记挂的事，低打扰、不压迫，控制在 1-2 句（约 15-40 字）。"
+            else -> "当前交互界面：【小屋聊天窗口】。回复要像真人朋友发短消息一样温暖口语化，总长度严格控制在 60 字以内（2-3 个短句），绝不写成小作文，禁止反复提及“晚霞”等场景词。必须调用 suggest_quick_replies 生成 2-3 个不超过 8 字的口语化简短回应（如“抱抱”“你在干嘛呀”“才没有”）。"
         }
 
         val identityText = buildString {
@@ -151,7 +151,7 @@ object ContextAssembler {
         return buildString {
             appendLine("【核心语感】${tone}（融合设定：${snippet}…）")
             appendLine("【称呼绑定】称呼用户为「${persona.userNickname}」，自称「${persona.name}」。")
-            appendLine("【跨端长度】桌面悬浮气泡 15-48 字；小屋聊天 25-110 字。")
+            appendLine("【跨端长度】桌面悬浮气泡 12-30 字；小屋聊天不超过 60 字，禁止反复使用场景词。")
             appendLine("【记忆联动】自然引用高相关历史偏好与未闭环约定；私密树洞永不越权暴露。")
         }.trim()
     }

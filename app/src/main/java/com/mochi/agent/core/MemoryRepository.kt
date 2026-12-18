@@ -27,10 +27,13 @@ class MemoryRepository(context: Context) {
     init {
         synchronized(lock) {
             if (getKv("seeded") != "1") {
-                seedInitialData()
+                seedFreshFirstMeet()
             }
         }
     }
+
+    fun isOnboarded(): Boolean = synchronized(lock) { getKv("onboarded") == "1" }
+    fun hasCustomPin(): Boolean = synchronized(lock) { getKv("has_custom_pin") == "1" }
 
     private fun getKv(key: String): String? {
         val db = dbHelper.readableDatabase
@@ -128,13 +131,9 @@ class MemoryRepository(context: Context) {
     private fun defaultCoreMemory(): CoreMemoryDto {
         val now = System.currentTimeMillis()
         return CoreMemoryDto(
-            relationshipStage = "Stage 2 · 温暖熟络",
-            userSummary = "喜欢傍晚橘粉晚霞与雨夜暖灯；习惯和麻薯分享日常心愿与疲惫时刻。",
-            triples = listOf(
-                CoreTripleDto("drink_preference", "饮品偏好", "平时习惯喝冰美式提神", now),
-                CoreTripleDto("comfort_scene", "偏爱氛围", "雨夜暖黄台灯与轻柔白噪音", now),
-                CoreTripleDto("diet_allergy", "饮食禁忌", "暂未记录过敏源（提及后常驻跨轮预警）", now)
-            ),
+            relationshipStage = "初次相遇",
+            userSummary = "",
+            triples = emptyList(),
             updatedAt = now
         )
     }
@@ -159,7 +158,10 @@ class MemoryRepository(context: Context) {
     }
 
     fun getSecretPin(): String = synchronized(lock) { getKv("secret_pin") ?: "0000" }
-    fun setSecretPin(pin: String) = synchronized(lock) { putKv("secret_pin", pin) }
+    fun setSecretPin(pin: String, markCustom: Boolean = true) = synchronized(lock) {
+        putKv("secret_pin", pin)
+        if (markCustom) putKv("has_custom_pin", "1")
+    }
 
     fun addMessage(msg: MessageDto) = synchronized(lock) {
         val db = dbHelper.writableDatabase
@@ -637,7 +639,136 @@ class MemoryRepository(context: Context) {
             db.delete(tbl, null, null)
         }
         saveSettings(savedSettings)
+        seedFreshFirstMeet()
+    }
+
+    fun loadDemoArchiveKeepKey() = synchronized(lock) {
+        val savedSettings = getSettings()
+        val db = dbHelper.writableDatabase
+        for (tbl in listOf("kv_store", "messages", "memories", "memories_fts", "secrets", "journal", "traces", "proactive_evals")) {
+            db.delete(tbl, null, null)
+        }
+        saveSettings(savedSettings)
         seedInitialData()
+        putKv("onboarded", "1")
+        putKv("has_custom_pin", "1")
+    }
+
+    private fun seedFreshFirstMeet() {
+        val now = System.currentTimeMillis()
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA).format(java.util.Date(now))
+        savePersona(Catalog.personaPresets.first().persona.copy(name = "麻薯", userNickname = "", updatedAt = now))
+        saveAffect(
+            AffectDto(
+                mood = "sleepy",
+                valence = 0.25,
+                arousal = -0.05,
+                affinity = 12.0,
+                energy = 92.0,
+                hunger = 85.0,
+                lastReason = "刚来到温暖小屋",
+                updatedAt = now,
+                trajectory = listOf(AffectPointDto(now, 0.25, -0.05, "sleepy", "初次相遇前在毛毯里打盹"))
+            )
+        )
+        saveRoom(RoomDto(theme = "sunset", outfit = "classic_cream", placedGifts = emptyList(), companionDays = 1, metDate = todayStr))
+        saveCoreMemory(defaultCoreMemory())
+        setSecretPin("0000", markCustom = false)
+        setIgnoredStreak(0)
+        setLastProactiveAt(0L)
+        putKv("onboarded", "0")
+        putKv("seeded", "1")
+    }
+
+    fun completeOnboarding(userNicknameRaw: String, petNameRaw: String, recentState: String) = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        val userNick = userNicknameRaw.trim().ifBlank { "朋友" }
+        val petName = petNameRaw.trim().ifBlank { "麻薯" }
+        val todayStr = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.CHINA).format(java.util.Date(now))
+        val timeStr = java.text.SimpleDateFormat("HH:mm", java.util.Locale.CHINA).format(java.util.Date(now))
+
+        val (firstGreeting, stateVal, summary, qr) = when (recentState) {
+            "busy" -> listOf(
+                "辛苦啦${userNick}，在我这儿可以先歇口气～",
+                "最近忙到飞起，想有个地方放松喘口气",
+                "${userNick}最近忙到飞起，${petName}会留着暖灯陪你慢慢放松。",
+                "抱抱我|你在干嘛呀|好累呀"
+            )
+            "low" -> listOf(
+                "抱抱${userNick}，不开心的时候我一直都在。",
+                "最近心情有点低落，需要温柔安静的陪伴",
+                "${userNick}最近有点低落，${petName}会安安静静陪在身边。",
+                "抱抱|陪我待会儿|有你真好"
+            )
+            else -> listOf(
+                "好开心认识你呀，${userNick}！",
+                "想找人随时说说话，分享日常小事",
+                "${userNick}想找人说说话，${petName}会把你说的每件小事记在心上。",
+                "你在干嘛呀|摸摸头|今天超开心"
+            )
+        }
+
+        val db = dbHelper.writableDatabase
+        for (tbl in listOf("messages", "memories", "memories_fts", "secrets", "journal", "traces", "proactive_evals")) {
+            db.delete(tbl, null, null)
+        }
+
+        savePersona(Catalog.personaPresets.first().persona.copy(name = petName, userNickname = userNick, updatedAt = now))
+        saveAffect(
+            AffectDto(
+                mood = "happy",
+                valence = 0.48,
+                arousal = 0.22,
+                affinity = 16.0,
+                energy = 92.0,
+                hunger = 85.0,
+                lastReason = "与${userNick}初次相遇",
+                updatedAt = now,
+                trajectory = listOf(AffectPointDto(now, 0.48, 0.22, "happy", "认识了${userNick}"))
+            )
+        )
+        saveRoom(RoomDto(theme = "sunset", outfit = "classic_cream", placedGifts = emptyList(), companionDays = 1, metDate = todayStr))
+        saveCoreMemory(
+            CoreMemoryDto(
+                relationshipStage = "初次相遇",
+                userSummary = summary,
+                triples = listOf(CoreTripleDto("recent_state", "最近状态", stateVal, now)),
+                updatedAt = now
+            )
+        )
+        saveMemorySmart(
+            type = "milestone",
+            category = "milestone",
+            content = "我们相遇的那天：你点亮了小屋的暖灯，给我起名叫「${petName}」，从第 1 天起我们住在同一间小屋啦",
+            importance = 0.96,
+            valence = 0.88,
+            arousal = 0.42,
+            tags = listOf("初次相遇"),
+            createdAt = now
+        )
+        addJournalEntry(
+            JournalEntryDto(
+                id = "j_first_meet",
+                timeLabel = timeStr,
+                moodLabel = "小雀跃",
+                activity = "我们相遇的那天",
+                note = "第一次在暖灯下见到${userNick}，偷偷在手账本的第一页写下了你的名字。",
+                createdAt = now
+            )
+        )
+        addMessage(
+            MessageDto(
+                id = "msg_first_meet",
+                role = "assistant",
+                content = firstGreeting,
+                source = "room",
+                mood = "happy",
+                quickReplies = qr.split("|"),
+                createdAt = now
+            )
+        )
+        putKv("onboarded", "1")
+        putKv("seeded", "1")
     }
 
     private fun seedInitialData() {
@@ -664,8 +795,18 @@ class MemoryRepository(context: Context) {
             )
         )
         saveRoom(RoomDto(theme = "sunset", outfit = "classic_cream", placedGifts = listOf("retro_console"), companionDays = 12, metDate = "2026-12-06"))
-        saveCoreMemory(defaultCoreMemory())
-        setSecretPin("0000")
+        saveCoreMemory(
+            CoreMemoryDto(
+                relationshipStage = "渐渐熟络",
+                userSummary = "喜欢傍晚橘粉晚霞与雨夜暖灯；习惯和麻薯分享日常心愿与疲惫时刻。",
+                triples = listOf(
+                    CoreTripleDto("drink_preference", "饮品偏好", "平时习惯喝冰美式提神", now),
+                    CoreTripleDto("comfort_scene", "偏爱氛围", "雨夜暖黄台灯与轻柔白噪音", now)
+                ),
+                updatedAt = now
+            )
+        )
+        setSecretPin("0000", markCustom = true)
         setIgnoredStreak(0)
         setLastProactiveAt(0L)
 
@@ -773,6 +914,7 @@ class MemoryRepository(context: Context) {
             )
         )
 
+        putKv("onboarded", "1")
         putKv("seeded", "1")
     }
 }

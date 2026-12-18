@@ -303,8 +303,18 @@ export interface PersonaPresetDto {
   persona: PersonaDto;
 }
 
+export type OnboardingMoodChoice = 'busy' | 'low' | 'chat';
+
+export interface OnboardingPayload {
+  userNickname: string;
+  petName: string;
+  recentState: OnboardingMoodChoice;
+}
+
 export interface AppSnapshotDto {
   isNativeAndroid: boolean;
+  onboarded?: boolean;
+  hasCustomPin?: boolean;
   persona: PersonaDto;
   affect: AffectDto;
   room: RoomDto;

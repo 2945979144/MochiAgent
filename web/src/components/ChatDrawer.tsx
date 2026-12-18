@@ -4,7 +4,6 @@ import {
   ChevronDown,
   ImagePlus,
   Loader2,
-  PictureInPicture2,
   Sparkles,
   Upload,
   X,
@@ -19,6 +18,7 @@ interface ChatDrawerProps {
   snapshot: AppSnapshotDto;
   agentStatus: AgentStatusEvent | null;
   streamingText: string;
+  devMode?: boolean;
   onClose: () => void;
   onSend: (text: string) => void;
   onSendPhoto?: (caption: string, imageUrl: string, visualSummary: string) => void;
@@ -32,11 +32,7 @@ const PRESET_SHORT_LABELS: Record<string, string> = {
   sunset_street: '下班橘紫晚霞',
 };
 
-const DEFAULT_REPLIES = [
-  '今天过得有点累，陪我聊聊',
-  '帮我记个周末小约定',
-  '换雨夜背景陪我看剧 25 分钟',
-];
+const DEFAULT_REPLIES = ['抱抱', '你在干嘛呀', '陪我待会儿'];
 
 function getEditorialSourceTag(source: SurfaceSource | string): string | null {
   switch (source) {
@@ -58,11 +54,11 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
   snapshot,
   agentStatus,
   streamingText,
+  devMode = false,
   onClose,
   onSend,
   onSendPhoto,
   onOpenTrace,
-  onSwitchToOverlay,
 }) => {
   const { messages, persona, affect } = snapshot;
   const [draft, setDraft] = useState('');
@@ -207,17 +203,6 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
             <div className="flex shrink-0 items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => {
-                  cozyAudio.playTap();
-                  onSwitchToOverlay();
-                }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-[#E5D7C8] bg-white/90 px-2.5 py-1 text-[11px] font-medium text-[#4A2F23] shadow-[0_1px_4px_rgba(40,22,12,0.04)] transition hover:border-[#D5C1AD] hover:bg-white active:scale-95"
-              >
-                <PictureInPicture2 className="h-3 w-3 text-[#7B5443]" />
-                <span>桌面悬浮聊</span>
-              </button>
-              <button
-                type="button"
                 onClick={onClose}
                 aria-label="关闭聊天"
                 className="flex h-8 w-8 items-center justify-center rounded-full border border-[#EADFD4] bg-white/80 text-[#5D3C2E] transition hover:bg-white active:scale-90"
@@ -259,55 +244,51 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
                 key={msg.id}
                 className={`flex flex-col ${isUser ? 'items-end' : 'items-start'}`}
               >
-                {/* Subtle Source Whisper Tag Only When Non-Room */}
-                {sourceTag && (
+                {/* Developer-only Source Tag */}
+                {devMode && sourceTag && (
                   <div className={`mb-1 flex items-center px-1 ${isUser ? 'justify-end' : 'justify-start'}`}>
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#E7DACB] bg-[#F7F1E8] px-2 py-[1px] text-[10px] font-medium text-[#755342]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#E7DACB] bg-[#F7F1E8] px-2 py-[1px] text-[11px] font-medium text-[#755342]">
                       <span className="h-1 w-1 rounded-full bg-amber-500/80" />
                       <span>{sourceTag}</span>
                     </span>
                   </div>
                 )}
 
-                {/* Editorial Message Card / Bubble */}
+                {/* Warm Message Bubble */}
                 <div
                   className={`max-w-[85%] rounded-[22px] px-4 py-2.5 text-[14px] ${
                     isUser
-                      ? 'rounded-br-[7px] bg-gradient-to-br from-[#4A2F23] to-[#382218] leading-[1.62] text-[#FFFBF7] shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_6px_16px_rgba(40,20,10,0.14)]'
-                      : 'rounded-bl-[7px] border border-[#EADFD4] bg-white/95 leading-[1.66] text-[#2B1A12] shadow-[0_4px_16px_rgba(40,22,12,0.05)]'
+                      ? 'rounded-br-[7px] border border-[#F0D4B8] bg-[#FCE8D5] leading-[1.62] text-[#3E261C] shadow-[0_4px_12px_rgba(120,72,36,0.06)]'
+                      : 'rounded-bl-[7px] border border-[#EFE2D3] bg-[#FFFDF9] leading-[1.66] text-[#3E261C] shadow-[0_4px_16px_rgba(40,22,12,0.04)]'
                   }`}
                 >
                   {msg.imageUrl && (
                     <img
                       src={msg.imageUrl}
-                      alt={msg.content || '分享的实拍照片'}
-                      title={msg.visualSummary || undefined}
+                      alt={msg.content || '分享的照片'}
                       onLoad={() => {
                         if (listRef.current) {
                           listRef.current.scrollTop = listRef.current.scrollHeight;
                         }
                       }}
-                      className="max-h-44 w-auto rounded-2xl object-cover border border-white/25 mb-1.5 shadow-sm"
+                      className="mb-1.5 max-h-44 w-auto rounded-2xl border border-white/60 object-cover shadow-sm"
                     />
                   )}
                   <p className="whitespace-pre-wrap break-words">{msg.content}</p>
                 </div>
 
-                {/* Understated Clickable Memory / Action Whisper Chips */}
-                {!isUser && msg.badges.length > 0 && (
+                {/* Developer-only Trace Badges */}
+                {devMode && !isUser && msg.badges.length > 0 && (
                   <div className="mt-1.5 flex max-w-[88%] flex-wrap gap-1.5 pl-0.5">
                     {msg.badges.map((b, idx) => (
                       <button
                         key={`${b.tool}-${idx}`}
                         type="button"
                         onClick={() => msg.traceId && onOpenTrace(msg.traceId)}
-                        className="inline-flex items-center gap-1 rounded-full border border-[#E8DACB] bg-[#F9F4EC] px-2.5 py-0.5 text-[10.5px] font-medium text-[#6B4A39] transition hover:border-amber-300/90 hover:bg-[#F4EBDD] active:scale-95"
+                        className="inline-flex items-center gap-1 rounded-full border border-[#E8DACB] bg-[#F9F4EC] px-2.5 py-0.5 text-[11px] font-medium text-[#6B4A39]"
                       >
                         <span className="text-amber-600/90">✦</span>
                         <span>{b.label}</span>
-                        {b.summary && (
-                          <span className="max-w-[135px] truncate text-[#7B5443]/75">· {b.summary}</span>
-                        )}
                       </button>
                     ))}
                   </div>
@@ -326,17 +307,23 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
             </div>
           )}
 
-          {/* Warm Editorial Thinking State */}
+          {/* Warm Typing Dots State */}
           {isBusy && agentStatus && streamingText.length === 0 && (
             <div className="flex items-start">
-              <button
-                type="button"
-                onClick={() => agentStatus.traceId && onOpenTrace(agentStatus.traceId)}
-                className="inline-flex items-center gap-2 rounded-2xl rounded-bl-[7px] border border-[#EADFD4] bg-white/90 px-3.5 py-2 text-[12.5px] font-medium text-[#5D3C2E] shadow-[0_4px_14px_rgba(40,22,12,0.04)] transition hover:bg-white"
-              >
-                <Loader2 className="h-3.5 w-3.5 animate-spin text-amber-600" />
-                <span>{agentStatus.detail || '正在整理心绪…'}</span>
-              </button>
+              <div className="inline-flex items-center gap-2 rounded-2xl rounded-bl-[7px] border border-[#EFE2D3] bg-[#FFFDF9] px-3.5 py-2.5 text-[13px] font-medium text-[#5D3C2E] shadow-[0_4px_14px_rgba(40,22,12,0.04)]">
+                <span>{persona.name}正在打字</span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]" />
+                  <span
+                    className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
+                    style={{ animationDelay: '0.2s' }}
+                  />
+                  <span
+                    className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
+                    style={{ animationDelay: '0.4s' }}
+                  />
+                </span>
+              </div>
             </div>
           )}
         </div>
@@ -364,9 +351,9 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
         {photoTrayOpen && (
           <div className="animate-bubble-in mx-3.5 mt-1 shrink-0 rounded-2xl border border-[#EADFD4] bg-white/95 p-2.5 shadow-[0_8px_24px_rgba(40,22,12,0.09)]">
             <div className="mb-2 flex items-center justify-between px-0.5">
-              <div className="flex items-center gap-1.5 text-[11px] font-semibold text-[#4A2F23]">
-                <Sparkles className="h-3 w-3 text-amber-600" />
-                <span>分享眼前实景 · 端侧视觉感知</span>
+              <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#4A2F23]">
+                <Sparkles className="h-3.5 w-3.5 text-[#ED8D2B]" />
+                <span>发张照片给她看看</span>
               </div>
               <button
                 type="button"
@@ -440,13 +427,10 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
               className="h-12 w-14 shrink-0 rounded-xl border border-white/90 object-cover shadow-sm"
             />
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1 text-[10.5px] font-semibold text-amber-800">
-                <span>📷 待发送照片</span>
-                <span className="text-[#7B5443]/55">· 下方配文可自由修改</span>
+              <div className="flex items-center gap-1 text-[12px] font-semibold text-[#5D3C2E]">
+                <span>已选好照片</span>
+                <span className="text-[#7B5443]/65">· 可以配一句想说的话</span>
               </div>
-              <p className="mt-0.5 truncate text-[10.5px] text-[#7B5443]/85">
-                {stagedPhoto.visualSummary}
-              </p>
             </div>
             <button
               type="button"

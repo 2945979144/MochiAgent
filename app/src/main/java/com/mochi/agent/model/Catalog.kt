@@ -9,10 +9,10 @@ object Catalog {
     )
 
     val gifts = listOf(
-        GiftItemDto("teddy_bear", "泰迪小熊", "gift_teddy.png", "软乎乎的毛绒小熊，摆在左前方地毯", "left_rug"),
-        GiftItemDto("lop_bunny", "垂耳兔玩偶", "gift_bunny.png", "垂着长耳朵的白兔，摆在右前方地毯", "right_rug"),
-        GiftItemDto("retro_console", "复古掌机", "gift_console.png", "粉桃色怀旧掌机，随时陪你开黑", "left_front"),
-        GiftItemDto("star_lamp", "星空夜灯", "gift_lamp.png", "暖金色小星星夜灯，深夜也不怕黑", "right_shelf")
+        GiftItemDto("teddy_bear", "泰迪小熊", "gift_teddy.png", "软乎乎的毛绒小熊，安安静静坐在床头边", "bedside"),
+        GiftItemDto("lop_bunny", "垂耳兔玩偶", "gift_bunny.png", "垂着长耳朵的白兔，窝在窗台边晒暖光", "windowsill"),
+        GiftItemDto("retro_console", "复古掌机", "gift_console.png", "粉桃色怀旧掌机，放在地毯角随时开玩", "rug_corner"),
+        GiftItemDto("star_lamp", "星空夜灯", "gift_lamp.png", "暖金色小星星夜灯，摆在木书架上发着微光", "bookshelf")
     )
 
     val outfits = listOf(

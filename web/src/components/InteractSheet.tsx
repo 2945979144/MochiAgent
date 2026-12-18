@@ -153,8 +153,8 @@ export const InteractSheet: React.FC<InteractSheetProps> = ({
                   <span>🍯</span>
                   <span className="font-mono">{economy.honeyDrops}</span>
                   {economy.isPlus && (
-                    <span className="ml-0.5 rounded bg-amber-400/35 px-1 text-[9.5px] font-bold text-cocoa-900">
-                      Plus
+                    <span className="ml-0.5 rounded bg-amber-400/35 px-1 text-[11px] font-bold text-cocoa-900">
+                      会员
                     </span>
                   )}
                 </span>
@@ -318,7 +318,7 @@ export const InteractSheet: React.FC<InteractSheetProps> = ({
                             : 'border-amber-900/15 bg-white text-cocoa-700 shadow-[inset_0_1px_0_rgba(255,255,255,0.95)] hover:border-amber-400'
                         }`}
                       >
-                        {m}m
+                        {m} 分钟
                       </button>
                     );
                   })}
@@ -521,7 +521,7 @@ export const InteractSheet: React.FC<InteractSheetProps> = ({
                     </span>
                     <div>
                       <div className="text-[13.5px] font-semibold text-cocoa-900">
-                        📸 拍一张今日拍立得纪念卡
+                        拍一张今日拍立得纪念卡
                       </div>
                       <div className="mt-0.5 text-[11px] text-cocoa-700/80">
                         定格当前穿搭与小屋画室 · 支持真机实景合拍
