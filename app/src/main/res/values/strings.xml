@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Mochi 麻薯</string>
+    <string name="channel_pet_name">Mochi 桌宠与陪伴状态</string>
+    <string name="channel_pet_desc">保持桌面悬浮伴侣运行，并实时显示专注/看剧倒计时与主动关心状态</string>
+    <string name="channel_proactive_name">Mochi 主动关心</string>
+    <string name="channel_proactive_desc">基于长期记忆与情境感知的非打扰式关心提醒</string>
+</resources>

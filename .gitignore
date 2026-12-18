@@ -1,0 +1,17 @@
+.gradle/
+build/
+app/build/
+local.properties
+*.local
+.env*
+.idea/
+*.iml
+.DS_Store
+web/node_modules/
+web/dist/
+app/src/main/assets/www/
+art_raw/
+*.keystore
+*.jks
+*.apk
+*.aab
