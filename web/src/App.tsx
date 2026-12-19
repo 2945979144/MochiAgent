@@ -95,7 +95,7 @@ export const App: React.FC = () => {
   const [feedTrayOpen, setFeedTrayOpen] = useState(false);
   const [dressOpen, setDressOpen] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
-  const [hubTab, setHubTab] = useState<HubTab>('memory');
+  const [hubTab, setHubTab] = useState<HubTab>('journal');
   const [brainOpen, setBrainOpen] = useState(false);
   const [brainTab, setBrainTab] = useState<BrainTab>('trace');
   const [brainTraceId, setBrainTraceId] = useState<string | null>(null);
@@ -173,7 +173,7 @@ export const App: React.FC = () => {
     setBrainOpen(true);
   }, []);
 
-  const openHub = useCallback((tab: HubTab = 'memory') => {
+  const openHub = useCallback((tab: HubTab = 'journal') => {
     setChatOpen(false);
     setInteractOpen(false);
     setFeedTrayOpen(false);
@@ -832,7 +832,7 @@ export const App: React.FC = () => {
             setFeedTrayOpen(false);
             setInteractOpen(true);
           }}
-          onOpenHub={() => openHub('memory')}
+          onOpenHub={() => openHub('journal')}
           onOpenBrain={(traceId) => openBrain('trace', traceId ?? null)}
           onOpenSettings={() => {
             setConnResult(null);
@@ -897,6 +897,7 @@ export const App: React.FC = () => {
             setInteractOpen(false);
             setPolaroidOpen(true);
           }}
+          onOpenPlus={() => setPlusOpen(true)}
           onStartTimer={(activity: TimerActivity, minutes: number) => {
             bridge.interact({ type: 'timer', action: 'start', activity, minutes });
             setEconomy((prev) => grantHoneyDrops(prev, 10));
@@ -1100,7 +1101,7 @@ export const App: React.FC = () => {
         {/* Proactive Care Floating Card (Warm Cream Aesthetic, Zero Technical Tags) */}
         {proactiveBanner && (
           <div className="animate-bubble-in absolute inset-x-3.5 top-[max(env(safe-area-inset-top),18px)] z-50">
-            <div className="rounded-[24px] border border-[#F0D9BE] bg-[#FFF8F0]/97 p-4 text-[#3E261C] shadow-[0_18px_46px_rgba(44,24,12,0.18)] backdrop-blur-2xl">
+            <div className="rounded-[24px] border border-[#F0D9BE] bg-[#FFF8F0]/95 p-4 text-[#3E261C] shadow-[0_18px_46px_rgba(44,24,12,0.18)] backdrop-blur-2xl">
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-1.5 text-[12px] font-semibold text-[#D67518]">
                   <BellRing className="h-3.5 w-3.5" />
@@ -1159,7 +1160,7 @@ export const App: React.FC = () => {
           <div className="pointer-events-none absolute inset-x-4 top-[max(env(safe-area-inset-top),64px)] z-50 flex justify-center">
             <div
               key={toast.id}
-              className="animate-bubble-in inline-flex max-w-[90%] items-center gap-2 rounded-full border border-[#EAD6BE] bg-[#FFF8F0]/96 px-4 py-2 text-[12.5px] font-medium text-[#3E261C] shadow-[0_10px_28px_rgba(44,24,12,0.14)] backdrop-blur-xl"
+              className="animate-bubble-in inline-flex max-w-[90%] items-center gap-2 rounded-full border border-[#EAD6BE] bg-[#FFF8F0]/95 px-4 py-2 text-[12.5px] font-medium text-[#3E261C] shadow-[0_10px_28px_rgba(44,24,12,0.14)] backdrop-blur-xl"
             >
               {toast.tone === 'success' ? (
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#ED8D2B]" />

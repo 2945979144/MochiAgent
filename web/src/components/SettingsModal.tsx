@@ -178,7 +178,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {/* Body */}
-        <div className="hide-scrollbar flex-1 space-y-4 overflow-y-auto px-4 py-4">
+        <div className="hide-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 pb-24 pt-4">
           {/* 1. 她的名字 & 我的称呼 */}
           <section className="space-y-3.5 rounded-[24px] border border-[#EFE0CE] bg-white/92 p-4 shadow-[0_6px_20px_rgba(62,38,28,0.04)]">
             <div className="flex items-center gap-2">
@@ -635,7 +635,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           )}
 
           {/* Subtle Version Tap Target (Tap 5 times to enter Developer Mode) */}
-          <div className="pb-2 pt-1 text-center">
+          <div className="pb-6 pt-2 text-center">
             <button
               type="button"
               onClick={handleVersionTap}

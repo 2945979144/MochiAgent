@@ -37,6 +37,7 @@ export interface InteractSheetProps {
   onOpenDressingRoom: () => void;
   onUnlockItem?: (kind: 'outfit' | 'theme' | 'gift' | 'accessory', id: string) => boolean;
   onOpenPolaroid?: () => void;
+  onOpenPlus?: () => void;
 }
 
 const ACTIVITIES: {
@@ -91,6 +92,7 @@ export const InteractSheet: React.FC<InteractSheetProps> = ({
   onOpenDressingRoom,
   onUnlockItem,
   onOpenPolaroid,
+  onOpenPlus,
 }) => {
   const [tab, setTab] = useState<'companion' | 'gift'>('companion');
   const [activity, setActivity] = useState<TimerActivity>('focus');
@@ -155,7 +157,17 @@ export const InteractSheet: React.FC<InteractSheetProps> = ({
             <div className="flex items-center gap-2">
               <h2 className="font-round text-[17px] font-bold text-[#3E261C]">小屋互动</h2>
               {economy && (
-                <span className="inline-flex items-center gap-1 rounded-full border border-[#F0D3AE] bg-[#FFF4E4] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#6B431B]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    cozyAudio.playTap();
+                    onClose();
+                    onOpenPlus?.();
+                  }}
+                  title="每日签到与陪伴礼遇"
+                  aria-label={`心意琥珀 ${economy.honeyDrops}，点此打开签到与会员礼遇`}
+                  className="inline-flex items-center gap-1 rounded-full border border-[#F0D3AE] bg-[#FFF4E4] px-2.5 py-0.5 text-[11.5px] font-semibold text-[#6B431B] shadow-sm transition hover:border-[#F6A94B] hover:bg-[#FFEFD6] active:scale-95"
+                >
                   <span>🍯</span>
                   <span>{economy.honeyDrops}</span>
                   {economy.isPlus && (
@@ -163,7 +175,7 @@ export const InteractSheet: React.FC<InteractSheetProps> = ({
                       会员
                     </span>
                   )}
-                </span>
+                </button>
               )}
             </div>
 

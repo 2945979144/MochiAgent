@@ -591,6 +591,25 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   const outfitAura = getOutfitAura(room.outfit);
   const greeting = getTimeGreeting();
 
+  // R6-3: Preload all 6 mood sprites for current outfit + hide contact shadow until character image is painted
+  const [spriteLoaded, setSpriteLoaded] = useState(false);
+  const mainSpriteImgRef = useRef<HTMLImageElement | null>(null);
+
+  useEffect(() => {
+    const allMoods: Mood[] = ['idle', 'happy', 'shy', 'thinking', 'sassy', 'sleepy'];
+    allMoods.forEach((m) => {
+      const img = new Image();
+      img.src = getMochiSprite(m, room.outfit);
+    });
+  }, [room.outfit]);
+
+  useEffect(() => {
+    const el = mainSpriteImgRef.current;
+    if (el && el.complete && el.naturalWidth > 0) {
+      setSpriteLoaded(true);
+    }
+  }, [spriteSrc]);
+
   // 150ms smooth sprite cross-fade on expression/outfit switch (P2-5)
   const [fadingOutSprite, setFadingOutSprite] = useState<string | null>(null);
   const prevSpriteSrcRef = useRef<string>(spriteSrc);
@@ -1009,50 +1028,67 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 }}
               />
 
-              {/* Compact Speech Bubble Anchored to Upper-Right of Mochi's Head */}
-              {!chatOpen && (isBusy || shortBubbleText || activityThought) && (
-                <div className="pointer-events-none absolute -right-7 -top-9 z-30 flex flex-col items-start">
-                  {isBusy ? (
-                    <div className="animate-bubble-in inline-flex items-center gap-1.5 rounded-2xl rounded-bl-md border border-white/90 bg-[#FFFDF9]/95 px-3 py-2 text-[12.5px] font-medium text-[#5D3C2E] shadow-[0_10px_24px_rgba(42,22,12,0.16)] backdrop-blur-xl">
-                      <span className="font-round">{persona.name}正在打字</span>
-                      <span className="inline-flex items-center gap-1 pl-0.5">
-                        <span className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]" />
-                        <span
-                          className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
-                          style={{ animationDelay: '0.2s' }}
-                        />
-                        <span
-                          className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
-                          style={{ animationDelay: '0.4s' }}
-                        />
-                      </span>
-                    </div>
-                  ) : activityThought ? (
-                    <div
-                      key={effectiveActivity}
-                      className="animate-bubble-in max-w-[176px] rounded-2xl rounded-bl-md border border-white/90 bg-[#FFFDF9]/92 px-3 py-1.5 font-round text-[12.5px] font-medium text-[#5D3C2E] shadow-[0_8px_20px_rgba(42,22,12,0.14)] backdrop-blur-xl"
-                    >
-                      {activityThought}
-                    </div>
-                  ) : bubbleCollapsed ? (
-                    <div
-                      aria-hidden="true"
-                      className="animate-fade-in flex h-7 items-center justify-center rounded-full border border-white/85 bg-[#FFFDF9]/88 px-2.5 text-[13px] font-bold tracking-widest text-[#7B5443] shadow-[0_6px_16px_rgba(42,22,12,0.12)] backdrop-blur-md"
-                    >
-                      …
-                    </div>
-                  ) : (
-                    <div
-                      key={latestAssistant?.id ?? 'bubble'}
-                      className="animate-bubble-in max-w-[192px] rounded-[20px] rounded-bl-[6px] border border-white/90 bg-[#FFFDF9]/95 px-3.5 py-2 shadow-[0_10px_26px_rgba(42,22,12,0.16)] backdrop-blur-xl"
-                    >
-                      <p className="font-round line-clamp-2 text-[13.5px] font-medium leading-[1.45] text-[#3E261C]">
-                        {shortBubbleText}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
+              {/* Compact Speech Bubble: Cream Base + Cocoa Text + >=16px Viewport Safe Margin & Auto-Flip Left Near Right Window */}
+              {!chatOpen && spriteLoaded && (isBusy || shortBubbleText || activityThought) && (() => {
+                const flipLeft = targetActivityX > 0;
+                const posClass = flipLeft
+                  ? 'right-[46%] -top-9 items-end'
+                  : 'left-[46%] -top-9 items-start';
+                const tailClass = flipLeft ? 'rounded-br-[6px]' : 'rounded-bl-[6px]';
+                const creamSurfaceStyle: React.CSSProperties = {
+                  backgroundColor: 'rgba(255, 248, 240, 0.96)',
+                  color: '#3E261C',
+                };
+                return (
+                  <div className={`pointer-events-none absolute z-30 flex flex-col ${posClass}`}>
+                    {isBusy ? (
+                      <div
+                        style={creamSurfaceStyle}
+                        className={`animate-bubble-in inline-flex items-center gap-1.5 rounded-2xl ${tailClass} border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3 py-2 text-[12.5px] font-semibold text-[#3E261C] shadow-[0_10px_24px_rgba(42,22,12,0.16)] backdrop-blur-xl`}
+                      >
+                        <span className="font-round">{persona.name}正在打字</span>
+                        <span className="inline-flex items-center gap-1 pl-0.5">
+                          <span className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]" />
+                          <span
+                            className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
+                            style={{ animationDelay: '0.2s' }}
+                          />
+                          <span
+                            className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
+                            style={{ animationDelay: '0.4s' }}
+                          />
+                        </span>
+                      </div>
+                    ) : activityThought ? (
+                      <div
+                        key={effectiveActivity}
+                        style={creamSurfaceStyle}
+                        className={`animate-bubble-in max-w-[168px] rounded-2xl ${tailClass} border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3 py-1.5 font-round text-[12.5px] font-semibold text-[#3E261C] shadow-[0_8px_20px_rgba(42,22,12,0.15)] backdrop-blur-xl`}
+                      >
+                        {activityThought}
+                      </div>
+                    ) : bubbleCollapsed ? (
+                      <div
+                        aria-hidden="true"
+                        style={creamSurfaceStyle}
+                        className="animate-fade-in flex h-7 items-center justify-center rounded-full border border-[#EAD8C3] bg-[#FFF8F0]/95 px-2.5 text-[13px] font-bold tracking-widest text-[#5D3C2E] shadow-[0_6px_16px_rgba(42,22,12,0.12)] backdrop-blur-md"
+                      >
+                        …
+                      </div>
+                    ) : (
+                      <div
+                        key={latestAssistant?.id ?? 'bubble'}
+                        style={creamSurfaceStyle}
+                        className={`animate-bubble-in max-w-[172px] rounded-[20px] ${tailClass} border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3.5 py-2 text-[#3E261C] shadow-[0_10px_26px_rgba(42,22,12,0.16)] backdrop-blur-xl`}
+                      >
+                        <p className="font-round line-clamp-2 text-[13.5px] font-semibold leading-[1.45] text-[#3E261C]">
+                          {shortBubbleText}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                );
+              })()}
 
               {/* Soft Sleepy Moon Particle During Autonomous Doze */}
               {!chatOpen && effectiveActivity === 'doze' && (
@@ -1124,13 +1160,15 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                           />
                         )}
                         <img
+                          ref={mainSpriteImgRef}
                           src={spriteSrc}
                           alt={`${persona.name}（${rigMoodMeta.label}）`}
                           draggable={false}
+                          onLoad={() => setSpriteLoaded(true)}
                           style={{ filter: getCharacterThemeFilter(room.theme) }}
                           className={`h-full w-full object-contain transition-all duration-150 ${
-                            isBlinking && !bouncing ? 'brightness-[0.98]' : ''
-                          }`}
+                            spriteLoaded ? 'opacity-100' : 'opacity-0'
+                          } ${isBlinking && !bouncing ? 'brightness-[0.98]' : ''}`}
                         />
 
                         {/* Masked Directional Room Lighting Tint */}
@@ -1219,10 +1257,14 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 </div>
               </div>
 
-              {/* Dual-Layer Grounded Elliptical Contact Shadow (Grounded on Home & Co-Frame Chat) */}
+              {/* Dual-Layer Grounded Elliptical Contact Shadow (Hidden Until Sprite Finishes Loading) */}
               <div
                 className={`pointer-events-none relative -mt-3.5 flex flex-col items-center transition-all duration-300 ${
-                  chatOpen ? 'scale-x-95 opacity-80' : 'opacity-100'
+                  !spriteLoaded
+                    ? 'opacity-0'
+                    : chatOpen
+                      ? 'scale-x-95 opacity-80'
+                      : 'opacity-100'
                 }`}
                 aria-hidden="true"
               >

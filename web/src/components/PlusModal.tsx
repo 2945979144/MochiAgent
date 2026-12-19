@@ -150,22 +150,21 @@ export const PlusModal: React.FC<PlusModalProps> = ({
       />
 
       <section className="animate-sheet-up relative flex max-h-[92%] w-full flex-col overflow-hidden rounded-t-[32px] border-t border-white/95 bg-[#FFF8F0] text-[#3E261C] shadow-[0_-20px_54px_rgba(44,24,12,0.24)]">
-        {/* Top Close Button Floating Over Hero Illustration */}
-        <button
-          type="button"
-          onClick={() => {
-            cozyAudio.playTap();
-            onClose();
-          }}
-          aria-label="关闭"
-          className="absolute right-4 top-3.5 z-30 flex h-8 w-8 items-center justify-center rounded-full border border-white/85 bg-[#FFF8F0]/90 text-[#4A2F23] shadow-sm backdrop-blur-md transition hover:bg-white active:scale-90"
-        >
-          <X className="h-4 w-4" />
-        </button>
-
         <div className="hide-scrollbar flex-1 overflow-y-auto pb-[max(env(safe-area-inset-bottom),22px)]">
           {/* Hero Illustration Banner: Mochi Wearing Plus-Exclusive Outfit */}
           <div className="relative flex h-[246px] w-full flex-col items-center justify-end overflow-hidden bg-[#F7E5CE] pb-2 pt-12">
+            {/* Close Button Inside Hero Banner (Scrolls Away Cleanly So It Never Overlaps Check-In Button) */}
+            <button
+              type="button"
+              onClick={() => {
+                cozyAudio.playTap();
+                onClose();
+              }}
+              aria-label="关闭"
+              className="absolute right-4 top-3.5 z-30 flex h-8 w-8 items-center justify-center rounded-full border border-white/85 bg-[#FFF8F0]/90 text-[#4A2F23] shadow-sm backdrop-blur-md transition hover:bg-white active:scale-90"
+            >
+              <X className="h-4 w-4" />
+            </button>
             <img
               src={mediaUrl(heroOutfit === 'lavender_night' ? 'bg_starry.jpg' : 'bg_sakura.jpg')}
               alt=""

@@ -64,7 +64,7 @@
   border-radius: 9999px;
 }
 
-/* Warm frosted glass & editorial porcelain surfaces */
+/* Warm frosted glass & editorial porcelain surfaces (unified #FFF8F0 cream palette) */
 .glass-cream {
   background: rgba(255, 251, 246, 0.86);
   backdrop-filter: blur(22px) saturate(155%);

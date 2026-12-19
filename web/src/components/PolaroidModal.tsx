@@ -487,16 +487,27 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
         ctx.fillRect(gx, gy, 2, 2);
       }
 
-      // Warm Amber Analog Camera Date Stamp in Lower-Right of Photo
+      // Warm Amber Analog Camera Date Stamp in Lower-Right of Photo (With Dark Translucent Pill & Crisp Cocoa Stroke)
       const now = new Date();
       const filmStamp = `'${String(now.getFullYear()).slice(-2)}  ${String(now.getMonth() + 1).padStart(2, '0')}  ${String(now.getDate()).padStart(2, '0')}`;
       ctx.save();
-      ctx.font = '700 24px ui-monospace, "Cascadia Code", monospace';
-      ctx.fillStyle = 'rgba(255, 190, 92, 0.92)';
-      ctx.shadowColor = 'rgba(214, 96, 20, 0.65)';
-      ctx.shadowBlur = 8;
+      ctx.font = '700 23px ui-monospace, "Cascadia Code", monospace';
       ctx.textAlign = 'right';
-      ctx.fillText(filmStamp, PHOTO_X + PHOTO_W - 26, PHOTO_Y + PHOTO_H - 24);
+      ctx.textBaseline = 'alphabetic';
+      const dateStampX = PHOTO_X + PHOTO_W - 38;
+      const dateStampY = PHOTO_Y + PHOTO_H - 24;
+      const dateStampW = ctx.measureText(filmStamp).width;
+      drawRoundedRectPath(ctx, dateStampX - dateStampW - 14, dateStampY - 24, dateStampW + 26, 32, 10);
+      ctx.fillStyle = 'rgba(36, 18, 8, 0.38)';
+      ctx.fill();
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 3.4;
+      ctx.strokeStyle = 'rgba(42, 20, 8, 0.85)';
+      ctx.strokeText(filmStamp, dateStampX, dateStampY);
+      ctx.fillStyle = '#FFD782';
+      ctx.shadowColor = 'rgba(214, 96, 20, 0.55)';
+      ctx.shadowBlur = 6;
+      ctx.fillText(filmStamp, dateStampX, dateStampY);
       ctx.restore();
 
       // Vintage Film Corner Marks when frameStyle === 'film'
