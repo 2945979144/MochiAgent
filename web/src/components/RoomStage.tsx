@@ -2,31 +2,26 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ArrowLeft, X } from 'lucide-react';
 import { cozyAudio } from '../audio';
 import { bridge } from '../bridge';
+import { useDailyRoutineBrain } from '../scene3d/DailyRoutineBrain';
+import { resolveSkyVisualMode } from '../scene3d/DayNightSky3D';
+import type { MochiScreenProjection } from '../scene3d/MochiAvatar3D';
+import { ROOM_ANCHORS, type RoomAnchorId } from '../scene3d/roomContract';
+import { RoomStage3D } from '../scene3d/RoomStage3D';
 import type {
   AgentStatusEvent,
   AppSnapshotDto,
   FoodItemDto,
   HeadwearId,
   MessageDto,
-  Mood,
   PropAccessoryId,
-  RoomTheme,
 } from '../types';
 import {
   formatDuration,
-  getDayPeriodByHour,
-  getMochiSprite,
-  getMoodMeta,
-  getOutfitAura,
   getTimeGreeting,
-  mediaUrl,
   toHomeBubbleSnippet,
 } from '../utils';
 import { AmbientParticles } from './AmbientParticles';
 import type { ChatVisualState } from './ChatDrawer';
-import { MochiAccessoryLayer } from './MochiAccessoryLayer';
-
-type AutonomousActivity = 'center' | 'window' | 'console' | 'doze';
 
 interface HeartBurst {
   id: number;
@@ -42,6 +37,8 @@ interface HeartBurst {
 interface FlyingSnack {
   id: number;
   emoji: string;
+  targetX: number;
+  targetY: number;
   startDx: number;
   startDy: number;
 }
@@ -49,30 +46,6 @@ interface FlyingSnack {
 interface MouthRewardParticle {
   id: number;
   label: string;
-}
-
-const ACTIVITY_X: Record<AutonomousActivity, number> = {
-  center: 0,
-  window: 34,
-  console: -34,
-  doze: 10,
-};
-
-function getActivityThought(activity: AutonomousActivity, theme: RoomTheme): string | null {
-  if (activity === 'console') return '差一点就过关啦';
-  if (activity === 'window') {
-    switch (theme) {
-      case 'rainy':
-        return '听雨滴敲窗户…';
-      case 'sakura':
-        return '有花瓣飘过去啦';
-      case 'starry':
-        return '今晚会有流星吗';
-      default:
-        return '云朵软绵绵的…';
-    }
-  }
-  return null;
 }
 
 export interface RoomStageProps {
@@ -107,103 +80,6 @@ export interface RoomStageProps {
   onOpenPlus?: () => void;
 }
 
-const THEMES: RoomTheme[] = ['sunset', 'sakura', 'starry', 'rainy'];
-
-// Fixed architectural scene anchors: 书架 (bookshelf), 窗台 (windowsill), 地毯角 (rug corner), 床头 (bedside)
-const GIFT_SLOTS: Record<
-  string,
-  {
-    file: string;
-    label: string;
-    anchorClass: string;
-    imgTransformClass: string;
-    shadowClass: string;
-    glow?: boolean;
-  }
-> = {
-  star_lamp: {
-    file: 'gift_lamp.png',
-    label: '星空夜灯',
-    anchorClass: 'left-[13%] top-[39.5%] w-[40px]',
-    imgTransformClass: 'scale-100',
-    shadowClass: '-mt-1 h-2 w-[74%] bg-[#2B170C]/35 blur-[3px]',
-    glow: true,
-  },
-  lop_bunny: {
-    file: 'gift_bunny.png',
-    label: '垂耳兔玩偶',
-    anchorClass: 'right-[13.5%] bottom-[23.5%] w-[54px]',
-    imgTransformClass: '-rotate-[2deg]',
-    shadowClass: '-mt-2 h-3 w-[80%] bg-[#261309]/35 blur-[4px]',
-  },
-  retro_console: {
-    file: 'gift_console.png',
-    label: '复古掌机',
-    anchorClass: 'left-[15.5%] bottom-[15.5%] w-[44px]',
-    imgTransformClass: 'rotate-[10deg] scale-y-[0.93]',
-    shadowClass: '-mt-1.5 h-2.5 w-[86%] bg-[#261309]/38 blur-[4px]',
-  },
-  teddy_bear: {
-    file: 'gift_teddy.png',
-    label: '泰迪小熊',
-    anchorClass: 'left-[9.5%] bottom-[24.5%] w-[54px]',
-    imgTransformClass: 'rotate-[2deg]',
-    shadowClass: '-mt-2 h-3 w-[82%] bg-[#261309]/36 blur-[4px]',
-  },
-};
-
-function getWindowBeamStyle(theme: RoomTheme): string {
-  switch (theme) {
-    case 'sakura':
-      return 'linear-gradient(128deg, rgba(255,236,242,0.28) 0%, rgba(251,182,206,0.10) 38%, rgba(255,255,255,0) 70%)';
-    case 'starry':
-      return 'linear-gradient(132deg, rgba(199,210,254,0.18) 0%, rgba(129,140,248,0.07) 42%, rgba(15,23,42,0) 72%)';
-    case 'rainy':
-      return 'radial-gradient(ellipse at 22% 56%, rgba(251,191,36,0.22) 0%, rgba(245,158,11,0.07) 45%, transparent 72%)';
-    default:
-      return 'linear-gradient(126deg, rgba(255,216,155,0.28) 0%, rgba(251,146,60,0.11) 42%, rgba(255,255,255,0) 74%)';
-  }
-}
-
-function getCharacterThemeFilter(theme: RoomTheme): string {
-  switch (theme) {
-    case 'rainy':
-      return 'saturate(0.95) brightness(0.93) contrast(1.03) drop-shadow(-4px 2px 12px rgba(255,198,105,0.42)) drop-shadow(4px 12px 22px rgba(15,23,42,0.44))';
-    case 'starry':
-      return 'saturate(0.93) brightness(0.90) contrast(1.04) drop-shadow(-2px -1px 10px rgba(253,224,145,0.34)) drop-shadow(0 14px 24px rgba(12,16,38,0.50))';
-    case 'sakura':
-      return 'saturate(1.04) brightness(1.01) drop-shadow(0 -2px 10px rgba(255,222,232,0.52)) drop-shadow(0 14px 22px rgba(74,42,36,0.24))';
-    default:
-      return 'sepia(0.11) saturate(1.09) brightness(0.97) contrast(1.02) drop-shadow(0 -3px 12px rgba(255,186,102,0.55)) drop-shadow(0 16px 24px rgba(54,26,12,0.34))';
-  }
-}
-
-function getCharacterMultiplyTint(theme: RoomTheme): string {
-  switch (theme) {
-    case 'rainy':
-      return 'linear-gradient(105deg, rgba(255,214,140,0.06) 0%, rgba(44,64,98,0.28) 100%)';
-    case 'starry':
-      return 'linear-gradient(180deg, rgba(52,58,108,0.24) 0%, rgba(28,32,68,0.30) 100%)';
-    case 'sakura':
-      return 'linear-gradient(180deg, rgba(255,236,242,0.08) 0%, rgba(236,196,188,0.12) 100%)';
-    default:
-      return 'linear-gradient(180deg, rgba(255,218,176,0.14) 0%, rgba(218,142,92,0.22) 100%)';
-  }
-}
-
-function getCharacterRimGlow(theme: RoomTheme): string {
-  switch (theme) {
-    case 'rainy':
-      return 'radial-gradient(circle at 18% 52%, rgba(255,204,112,0.34) 0%, transparent 56%)';
-    case 'starry':
-      return 'radial-gradient(circle at 30% 22%, rgba(253,230,158,0.24) 0%, transparent 54%)';
-    case 'sakura':
-      return 'radial-gradient(circle at 65% 20%, rgba(255,240,245,0.32) 0%, transparent 56%)';
-    default:
-      return 'radial-gradient(circle at 68% 18%, rgba(255,198,116,0.38) 0%, transparent 58%)';
-  }
-}
-
 export const RoomStage: React.FC<RoomStageProps> = ({
   snapshot,
   agentStatus,
@@ -220,6 +96,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   onOpenHub,
   onOpenSettings,
   onPatMochi,
+  onTapGift,
   onFeed,
   onLongPressGreeting,
   ambientPlaying,
@@ -227,14 +104,25 @@ export const RoomStage: React.FC<RoomStageProps> = ({
 }) => {
   const { persona, affect, room, messages, openLoops, foods, isNativeAndroid } = snapshot;
 
-  const [bouncing, setBouncing] = useState(false);
-  const [chewing, setChewing] = useState(false);
-  const [patGlow, setPatGlow] = useState(false);
-  const [patTilt, setPatTilt] = useState(3.5);
-  const [hearts, setHearts] = useState<HeartBurst[]>([]);
-  const [parallax, setParallax] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+  // 3D Autonomous Daily Routine & Furniture Command Brain
+  const { routine, commandAnchor, commandFloorPoint } = useDailyRoutineBrain({
+    theme: room.theme,
+    timer: room.timer,
+    chatOpen,
+    feedTrayOpen,
+  });
 
-  // Feeding animations (single-click fly-to-mouth & drag-to-mouth + mouth '+26 🍯' particle)
+  const [pokeSeq, setPokeSeq] = useState(0);
+  const [eatSeq, setEatSeq] = useState(0);
+  const [hearts, setHearts] = useState<HeartBurst[]>([]);
+  const [speakingHold, setSpeakingHold] = useState(false);
+  const [bubbleCollapsed, setBubbleCollapsed] = useState(false);
+  const [isAvatarMoving, setIsAvatarMoving] = useState(false);
+  const [arrivedAnchorId, setArrivedAnchorId] = useState<RoomAnchorId>(() => routine.targetAnchorId);
+  const [isSleepingPose, setIsSleepingPose] = useState(false);
+  const [thoughtVisible, setThoughtVisible] = useState(false);
+
+  // Feeding animations (single-click fly-to-3D-mouth & drag-to-3D-mouth + '+26 🍯' reward)
   const [flyingSnack, setFlyingSnack] = useState<FlyingSnack | null>(null);
   const [mouthRewards, setMouthRewards] = useState<MouthRewardParticle[]>([]);
   const [draggingFood, setDraggingFood] = useState<{
@@ -244,61 +132,29 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     nearMouth: boolean;
   } | null>(null);
 
-  // Living Rig: Natural Resting & Expressive Decay + Blinking + Speaking + Pose Cushion
-  const [expressiveActive, setExpressiveActive] = useState(false);
-  const [transientMood, setTransientMood] = useState<Mood | null>(null);
-  const [isBlinking, setIsBlinking] = useState(false);
-  const [speakingHold, setSpeakingHold] = useState(false);
-  const [poseSettling, setPoseSettling] = useState(false);
-
-  // Compact Home Speech Bubble: fades into small '…' after 6 seconds
-  const [bubbleCollapsed, setBubbleCollapsed] = useState(false);
-
-  // Autonomous Room Life FSM
-  const [activity, setActivity] = useState<AutonomousActivity>('center');
-  const [isWalking, setIsWalking] = useState(false);
-  const [thoughtReady, setThoughtReady] = useState(false);
-
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const mochiBtnRef = useRef<HTMLButtonElement | null>(null);
+  const headTrackerRef = useRef<HTMLDivElement | null>(null);
+  const mouthTrackerRef = useRef<HTMLDivElement | null>(null);
+  const mouthLocalRef = useRef<{ x: number; y: number }>({ x: 190, y: 320 });
+
   const heartIdRef = useRef(0);
   const snackIdRef = useRef(0);
+  const lastPatRef = useRef(0);
+  const bubbleFadeTimerRef = useRef<number | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const wardrobeOpenTimerRef = useRef<number | null>(null);
+  const lastMovingRef = useRef(false);
+  const lastArrivedRef = useRef<RoomAnchorId>(routine.targetAnchorId);
+  const lastSleepRef = useRef(false);
+
   const dragPointerRef = useRef<{
     food: FoodItemDto;
     startX: number;
     startY: number;
     moved: boolean;
   } | null>(null);
-  const lastPatRef = useRef(0);
-  const expressiveTimerRef = useRef<number | null>(null);
-  const bubbleFadeTimerRef = useRef<number | null>(null);
-  const longPressTimerRef = useRef<number | null>(null);
-  const lastInteractionAtRef = useRef<number>(Date.now());
-  const cycleCountRef = useRef<number>(0);
-  const lastSpotRef = useRef<AutonomousActivity>('center');
-  const prevXRef = useRef<number>(0);
-  const initialMsgCountRef = useRef<number>(messages.length);
-  const mountedAffectRef = useRef<{ mood: Mood; updatedAt: number }>({
-    mood: affect.mood,
-    updatedAt: affect.updatedAt,
-  });
 
   const isAmbientOn = Boolean(ambientPlaying);
-
-  const triggerExpressiveWindow = useCallback((overrideMood?: Mood | null, durationMs = 7500) => {
-    if (overrideMood !== undefined) {
-      setTransientMood(overrideMood);
-    }
-    setExpressiveActive(true);
-    if (expressiveTimerRef.current !== null) {
-      window.clearTimeout(expressiveTimerRef.current);
-    }
-    expressiveTimerRef.current = window.setTimeout(() => {
-      setExpressiveActive(false);
-      setTransientMood(null);
-      expressiveTimerRef.current = null;
-    }, durationMs);
-  }, []);
 
   const scheduleBubbleCollapse = useCallback(() => {
     setBubbleCollapsed(false);
@@ -311,76 +167,17 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     }, 6000);
   }, []);
 
-  const noteUserInteraction = useCallback(() => {
-    lastInteractionAtRef.current = Date.now();
-    setActivity((prev) => (prev === 'center' ? prev : 'center'));
-  }, []);
-
   useEffect(() => {
     return () => {
-      if (expressiveTimerRef.current !== null) window.clearTimeout(expressiveTimerRef.current);
       if (bubbleFadeTimerRef.current !== null) window.clearTimeout(bubbleFadeTimerRef.current);
       if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
+      if (wardrobeOpenTimerRef.current !== null) window.clearTimeout(wardrobeOpenTimerRef.current);
     };
   }, []);
 
   useEffect(() => {
     cozyAudio.setTheme(room.theme);
   }, [room.theme]);
-
-  useEffect(() => {
-    const handleOrientation = (ev: DeviceOrientationEvent) => {
-      if (ev.gamma === null || ev.beta === null) return;
-      const nx = Math.max(-1, Math.min(1, ev.gamma / 28));
-      const ny = Math.max(-1, Math.min(1, (ev.beta - 42) / 28));
-      setParallax({ x: nx * 0.75, y: ny * 0.75 });
-    };
-    window.addEventListener('deviceorientation', handleOrientation, { passive: true });
-    return () => window.removeEventListener('deviceorientation', handleOrientation);
-  }, []);
-
-  // Natural Periodic Blinking
-  useEffect(() => {
-    let mainTimer: number | null = null;
-    let closeTimer: number | null = null;
-    let dblOpenTimer: number | null = null;
-    let dblCloseTimer: number | null = null;
-    let cancelled = false;
-
-    const scheduleNext = () => {
-      const delay = 3200 + Math.random() * 2600;
-      mainTimer = window.setTimeout(() => {
-        if (cancelled) return;
-        setIsBlinking(true);
-        closeTimer = window.setTimeout(() => {
-          if (cancelled) return;
-          setIsBlinking(false);
-          if (Math.random() < 0.18) {
-            dblOpenTimer = window.setTimeout(() => {
-              if (cancelled) return;
-              setIsBlinking(true);
-              dblCloseTimer = window.setTimeout(() => {
-                if (cancelled) return;
-                setIsBlinking(false);
-                scheduleNext();
-              }, 115);
-            }, 110);
-          } else {
-            scheduleNext();
-          }
-        }, 130);
-      }, delay);
-    };
-
-    scheduleNext();
-    return () => {
-      cancelled = true;
-      if (mainTimer !== null) window.clearTimeout(mainTimer);
-      if (closeTimer !== null) window.clearTimeout(closeTimer);
-      if (dblOpenTimer !== null) window.clearTimeout(dblOpenTimer);
-      if (dblCloseTimer !== null) window.clearTimeout(dblCloseTimer);
-    };
-  }, []);
 
   const latestAssistant: MessageDto | null = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -395,31 +192,11 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     scheduleBubbleCollapse();
     if (latestAssistant.id !== initialMsgIdRef.current) {
       initialMsgIdRef.current = latestAssistant.id;
-      noteUserInteraction();
-      triggerExpressiveWindow(latestAssistant.mood ?? null, 7500);
       setSpeakingHold(true);
-      const holdTimer = window.setTimeout(() => setSpeakingHold(false), 520);
+      const holdTimer = window.setTimeout(() => setSpeakingHold(false), 560);
       return () => window.clearTimeout(holdTimer);
     }
-  }, [latestAssistant?.id, latestAssistant?.mood, noteUserInteraction, scheduleBubbleCollapse, triggerExpressiveWindow]);
-
-  useEffect(() => {
-    if (messages.length !== initialMsgCountRef.current) {
-      initialMsgCountRef.current = messages.length;
-      noteUserInteraction();
-      triggerExpressiveWindow(undefined, 7500);
-    }
-  }, [messages.length, noteUserInteraction, triggerExpressiveWindow]);
-
-  useEffect(() => {
-    const prev = mountedAffectRef.current;
-    if (affect.mood !== prev.mood || affect.updatedAt !== prev.updatedAt) {
-      mountedAffectRef.current = { mood: affect.mood, updatedAt: affect.updatedAt };
-      if (affect.mood !== 'idle') {
-        triggerExpressiveWindow(null, 7500);
-      }
-    }
-  }, [affect.mood, affect.updatedAt, triggerExpressiveWindow]);
+  }, [latestAssistant?.id, scheduleBubbleCollapse]);
 
   const activeLoopsCount = useMemo(
     () => openLoops.filter((l) => l.status === 'active').length,
@@ -427,7 +204,8 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   );
 
   const isBusy = Boolean(agentStatus && agentStatus.phase !== 'idle');
-  const isSpeaking = streamingText.length > 0 || speakingHold || Boolean(chatOpen && chatVisualState?.speaking);
+  const isSpeaking =
+    streamingText.length > 0 || speakingHold || Boolean(chatOpen && chatVisualState?.speaking);
 
   useEffect(() => {
     if (isBusy || streamingText.length > 0) {
@@ -444,223 +222,141 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     const activeComm = isBusy || isSpeaking;
     if (activeComm) {
       wasActiveCommRef.current = true;
-      noteUserInteraction();
-      setExpressiveActive(true);
-      if (expressiveTimerRef.current !== null) {
-        window.clearTimeout(expressiveTimerRef.current);
-        expressiveTimerRef.current = null;
-      }
     } else if (wasActiveCommRef.current) {
       wasActiveCommRef.current = false;
-      triggerExpressiveWindow(undefined, 7500);
       scheduleBubbleCollapse();
     }
-  }, [isBusy, isSpeaking, noteUserInteraction, scheduleBubbleCollapse, triggerExpressiveWindow]);
+  }, [isBusy, isSpeaking, scheduleBubbleCollapse]);
 
+  // Show gentle contextual 3D thought bubble shortly after Mochi settles at a furniture spot
   useEffect(() => {
-    if (chatOpen || feedTrayOpen) {
-      noteUserInteraction();
-    }
-  }, [chatOpen, feedTrayOpen, noteUserInteraction]);
-
-  const hasRetroConsole = room.placedGifts.includes('retro_console');
-  useEffect(() => {
-    if (activity === 'console' && !hasRetroConsole) {
-      setActivity('center');
-    }
-  }, [activity, hasRetroConsole]);
-
-  // Autonomous Room Life State Machine
-  const canRoam = !chatOpen && !feedTrayOpen && !isBusy && !isSpeaking;
-  useEffect(() => {
-    if (!canRoam) {
-      setActivity((prev) => (prev === 'center' ? prev : 'center'));
+    if (isAvatarMoving || chatOpen || feedTrayOpen || !routine.ambientThought) {
+      setThoughtVisible(false);
       return;
     }
+    const t = window.setTimeout(() => {
+      setThoughtVisible(true);
+    }, 1100);
+    return () => window.clearTimeout(t);
+  }, [isAvatarMoving, chatOpen, feedTrayOpen, routine.targetAnchorId, routine.ambientThought]);
 
-    const elapsed = Date.now() - lastInteractionAtRef.current;
-    const waitMs =
-      activity === 'center' && elapsed < 10_000
-        ? Math.max(900, 10_200 - elapsed) + Math.random() * 1100
-        : 11_000 + Math.random() * 5_000;
+  // 60fps Imperative DOM Projection Callback from 3D Mochi Avatar (Zero Per-Frame React Re-renders)
+  const handleScreenProjection = useCallback((proj: MochiScreenProjection) => {
+    const el = containerRef.current;
+    const w = el?.clientWidth || window.innerWidth;
+    const h = el?.clientHeight || window.innerHeight;
 
-    const timer = window.setTimeout(() => {
-      const hour = new Date().getHours();
-      const isNightish = hour >= 22 || hour < 6 || room.theme === 'starry' || affect.energy <= 42;
-      const step = ++cycleCountRef.current;
-
-      setActivity((current) => {
-        const spots: AutonomousActivity[] = ['window'];
-        if (hasRetroConsole) spots.push('console');
-        if (isNightish || step % 3 === 0) spots.push('doze');
-
-        if (current === 'center') {
-          const fresh = spots.filter((s) => s !== lastSpotRef.current);
-          const pool = fresh.length > 0 ? fresh : spots;
-          const next = pool[Math.floor(Math.random() * pool.length)];
-          lastSpotRef.current = next;
-          return next;
-        }
-
-        if (Math.random() < 0.45) {
-          return 'center';
-        }
-        const others = spots.filter((s) => s !== current);
-        if (others.length === 0) return 'center';
-        const next = others[Math.floor(Math.random() * others.length)];
-        lastSpotRef.current = next;
-        return next;
-      });
-    }, waitMs);
-
-    return () => window.clearTimeout(timer);
-  }, [canRoam, activity, hasRetroConsole, room.theme, affect.energy]);
-
-  const effectiveActivity: AutonomousActivity = canRoam ? activity : 'center';
-  const targetActivityX = ACTIVITY_X[effectiveActivity];
-
-  useEffect(() => {
-    const moved = targetActivityX !== prevXRef.current;
-    prevXRef.current = targetActivityX;
-
-    let walkTimer: number | null = null;
-    let thoughtTimer: number | null = null;
-
-    if (moved) {
-      setIsWalking(true);
-      setThoughtReady(false);
-      walkTimer = window.setTimeout(() => setIsWalking(false), 2200);
-    }
-
-    if (effectiveActivity === 'window' || effectiveActivity === 'console') {
-      thoughtTimer = window.setTimeout(() => setThoughtReady(true), moved ? 1150 : 150);
-    } else {
-      setThoughtReady(false);
-    }
-
-    return () => {
-      if (walkTimer !== null) window.clearTimeout(walkTimer);
-      if (thoughtTimer !== null) window.clearTimeout(thoughtTimer);
+    mouthLocalRef.current = {
+      x: Math.max(40, Math.min(w - 40, proj.mouthX)),
+      y: Math.max(80, Math.min(h - 90, proj.mouthY)),
     };
-  }, [effectiveActivity, targetActivityX]);
 
-  const rigMood: Mood = useMemo(() => {
-    if (chatOpen && chatVisualState?.overrideMood) {
-      return chatVisualState.overrideMood;
+    if (headTrackerRef.current) {
+      const clampedX = Math.max(96, Math.min(w - 96, proj.headX));
+      const clampedY = Math.max(96, Math.min(h - 140, proj.headY));
+      headTrackerRef.current.style.transform = `translate3d(${clampedX.toFixed(1)}px, ${clampedY.toFixed(1)}px, 0)`;
+      headTrackerRef.current.style.opacity = proj.inFrontOfCamera ? '1' : '0';
     }
-    if (isBusy && agentStatus?.phase !== 'responding') return 'thinking';
-    if (transientMood) return transientMood;
-    if (expressiveActive || isBusy || isSpeaking) {
-      if (affect.mood !== 'idle') return affect.mood;
-      if (streamingText.length > 0) return latestAssistant?.mood ?? 'happy';
-      return 'idle';
+
+    if (mouthTrackerRef.current) {
+      mouthTrackerRef.current.style.transform = `translate3d(${mouthLocalRef.current.x.toFixed(1)}px, ${mouthLocalRef.current.y.toFixed(1)}px, 0)`;
     }
-    if (effectiveActivity === 'doze') return 'sleepy';
-    if (effectiveActivity === 'console') return 'thinking';
-    return 'idle';
-  }, [
-    chatOpen,
-    chatVisualState?.overrideMood,
-    isBusy,
-    agentStatus?.phase,
-    transientMood,
-    expressiveActive,
-    isSpeaking,
-    affect.mood,
-    streamingText.length,
-    latestAssistant?.mood,
-    effectiveActivity,
-  ]);
 
-  const prevRigMoodRef = useRef<Mood>(rigMood);
-  useEffect(() => {
-    if (prevRigMoodRef.current !== rigMood) {
-      prevRigMoodRef.current = rigMood;
-      setPoseSettling(false);
-      const raf = window.requestAnimationFrame(() => setPoseSettling(true));
-      const t = window.setTimeout(() => setPoseSettling(false), 260);
-      return () => {
-        window.cancelAnimationFrame(raf);
-        window.clearTimeout(t);
-      };
+    if (proj.isMoving !== lastMovingRef.current) {
+      lastMovingRef.current = proj.isMoving;
+      setIsAvatarMoving(proj.isMoving);
     }
-  }, [rigMood]);
 
-  const spriteSrc = getMochiSprite(rigMood, room.outfit);
-  const rigMoodMeta = getMoodMeta(rigMood);
-  const outfitAura = getOutfitAura(room.outfit);
-  const greeting = getTimeGreeting();
-
-  // R6-3: Preload all 6 mood sprites for current outfit + hide contact shadow until character image is painted
-  const [spriteLoaded, setSpriteLoaded] = useState(false);
-  const mainSpriteImgRef = useRef<HTMLImageElement | null>(null);
-
-  useEffect(() => {
-    const allMoods: Mood[] = ['idle', 'happy', 'shy', 'thinking', 'sassy', 'sleepy'];
-    allMoods.forEach((m) => {
-      const img = new Image();
-      img.src = getMochiSprite(m, room.outfit);
-    });
-  }, [room.outfit]);
-
-  useEffect(() => {
-    const el = mainSpriteImgRef.current;
-    if (el && el.complete && el.naturalWidth > 0) {
-      setSpriteLoaded(true);
+    if (proj.arrivedAnchorId !== lastArrivedRef.current) {
+      lastArrivedRef.current = proj.arrivedAnchorId;
+      setArrivedAnchorId(proj.arrivedAnchorId);
     }
-  }, [spriteSrc]);
 
-  // 150ms smooth sprite cross-fade on expression/outfit switch (P2-5)
-  const [fadingOutSprite, setFadingOutSprite] = useState<string | null>(null);
-  const prevSpriteSrcRef = useRef<string>(spriteSrc);
-  useEffect(() => {
-    if (prevSpriteSrcRef.current !== spriteSrc) {
-      setFadingOutSprite(prevSpriteSrcRef.current);
-      prevSpriteSrcRef.current = spriteSrc;
-      const t = window.setTimeout(() => setFadingOutSprite(null), 155);
-      return () => window.clearTimeout(t);
+    const sleeping = proj.activeClip === 'Sleep_Bed';
+    if (sleeping !== lastSleepRef.current) {
+      lastSleepRef.current = sleeping;
+      setIsSleepingPose(sleeping);
     }
-  }, [spriteSrc]);
-
-  // Real-time clock hour awareness (P2-4)
-  const [clockHour, setClockHour] = useState<number>(() => new Date().getHours());
-  useEffect(() => {
-    const t = window.setInterval(() => {
-      setClockHour(new Date().getHours());
-    }, 60_000);
-    return () => window.clearInterval(t);
   }, []);
-  const dayPeriod = useMemo(() => getDayPeriodByHour(clockHour), [clockHour]);
 
-  const activityThought =
-    !chatOpen && canRoam && thoughtReady && bubbleCollapsed
-      ? getActivityThought(effectiveActivity, room.theme)
-      : null;
-
-  const getMouthCenterScreen = useCallback((): { x: number; y: number } => {
-    const btn = mochiBtnRef.current;
-    if (!btn) return { x: window.innerWidth / 2, y: window.innerHeight * 0.42 };
-    const r = btn.getBoundingClientRect();
+  const getMouthClientCoords = useCallback((): { x: number; y: number } => {
+    const rect = containerRef.current?.getBoundingClientRect();
+    if (!rect) {
+      return { x: window.innerWidth * 0.5, y: window.innerHeight * 0.44 };
+    }
     return {
-      x: r.left + r.width * 0.5,
-      y: r.top + r.height * 0.43,
+      x: rect.left + mouthLocalRef.current.x,
+      y: rect.top + mouthLocalRef.current.y,
     };
   }, []);
+
+  const spawnHeartBurst = useCallback((localX: number, localY: number) => {
+    const palette = ['#FB7185', '#F6A94B', '#F472B6', '#FDBA74', '#FDE68A', '#FDA4AF'];
+    const glyphs = ['♥', '♥', '✦', '♥', '♥', '✦'];
+    const burst: HeartBurst[] = Array.from({ length: 6 }, (_, i) => ({
+      id: ++heartIdRef.current,
+      x: localX + (Math.random() - 0.5) * 42,
+      y: localY + (Math.random() - 0.5) * 20,
+      hx: `${(i - 2.5) * 22 + (Math.random() - 0.5) * 18}px`,
+      hr: `${(Math.random() - 0.5) * 32}deg`,
+      color: palette[i % palette.length],
+      size: 13 + (i % 3) * 4,
+      glyph: glyphs[i % glyphs.length],
+    }));
+    setHearts((prev) => [...prev.slice(-14), ...burst]);
+    window.setTimeout(() => {
+      const ids = new Set(burst.map((b) => b.id));
+      setHearts((prev) => prev.filter((h) => !ids.has(h.id)));
+    }, 1100);
+  }, []);
+
+  const handlePoke3DMochi = useCallback(
+    (clientX: number, clientY: number) => {
+      cozyAudio.playPat();
+      bridge.hapticTick('soft');
+      setPokeSeq((s) => s + 1);
+      scheduleBubbleCollapse();
+
+      const rect = containerRef.current?.getBoundingClientRect();
+      const localX = rect ? clientX - rect.left : mouthLocalRef.current.x;
+      const localY = rect ? clientY - rect.top : mouthLocalRef.current.y - 24;
+      spawnHeartBurst(localX, localY);
+
+      const now = Date.now();
+      if (now - lastPatRef.current > 1200) {
+        lastPatRef.current = now;
+        onPatMochi();
+      }
+    },
+    [onPatMochi, scheduleBubbleCollapse, spawnHeartBurst],
+  );
+
+  const handleTapWardrobe = useCallback(() => {
+    if (wardrobeOpenTimerRef.current !== null) {
+      window.clearTimeout(wardrobeOpenTimerRef.current);
+    }
+    wardrobeOpenTimerRef.current = window.setTimeout(() => {
+      wardrobeOpenTimerRef.current = null;
+      onOpenInteract();
+    }, 460);
+  }, [onOpenInteract]);
+
+  const handleTap3DGift = useCallback(
+    (giftId: string) => {
+      cozyAudio.playChime('warm');
+      bridge.hapticTick('soft');
+      onTapGift(giftId);
+    },
+    [onTapGift],
+  );
 
   const completeChomp = useCallback(
     (food: FoodItemDto) => {
-      noteUserInteraction();
       bridge.hapticTick('soft');
       cozyAudio.playChime('warm');
-      const reactionMood: Mood = food.id === 'bitter_juice' ? 'sassy' : 'happy';
-      triggerExpressiveWindow(reactionMood, 7500);
+      setEatSeq((s) => s + 1);
       scheduleBubbleCollapse();
 
-      setChewing(false);
-      window.requestAnimationFrame(() => setChewing(true));
-      window.setTimeout(() => setChewing(false), 700);
-
-      // Single mouth floating reward particle (+26 🍯), zero system toast, zero duplicate '啊呜～' tag
       const pid = ++snackIdRef.current;
       const label = food.id === 'bitter_juice' ? `+${food.hungerGain} 🥬` : `+${food.hungerGain} 🍯`;
       setMouthRewards((prev) => [...prev.slice(-3), { id: pid, label }]);
@@ -670,22 +366,23 @@ export const RoomStage: React.FC<RoomStageProps> = ({
 
       onFeed?.(food.id);
     },
-    [noteUserInteraction, onFeed, scheduleBubbleCollapse, triggerExpressiveWindow],
+    [onFeed, scheduleBubbleCollapse],
   );
 
-  // Launch flying food emoji from clicked snack card straight to Mochi's mouth
   const launchClickFeed = useCallback(
     (food: FoodItemDto, sourceRect?: DOMRect) => {
-      const mouth = getMouthCenterScreen();
-      const startX = sourceRect ? sourceRect.left + sourceRect.width / 2 : mouth.x;
-      const startY = sourceRect ? sourceRect.top + sourceRect.height / 2 : mouth.y + 210;
+      const mouthClient = getMouthClientCoords();
+      const startX = sourceRect ? sourceRect.left + sourceRect.width / 2 : mouthClient.x;
+      const startY = sourceRect ? sourceRect.top + sourceRect.height / 2 : mouthClient.y + 210;
       const id = ++snackIdRef.current;
 
       setFlyingSnack({
         id,
         emoji: food.emoji,
-        startDx: startX - mouth.x,
-        startDy: startY - mouth.y,
+        targetX: mouthLocalRef.current.x,
+        targetY: mouthLocalRef.current.y,
+        startDx: startX - mouthClient.x,
+        startDy: startY - mouthClient.y,
       });
 
       window.setTimeout(() => {
@@ -693,7 +390,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
         completeChomp(food);
       }, 410);
     },
-    [completeChomp, getMouthCenterScreen],
+    [completeChomp, getMouthClientCoords],
   );
 
   const handleSnackPointerDown = (food: FoodItemDto, e: React.PointerEvent<HTMLButtonElement>) => {
@@ -712,7 +409,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     const dist = Math.hypot(e.clientX - st.startX, e.clientY - st.startY);
     if (!st.moved && dist < 8) return;
     st.moved = true;
-    const mouth = getMouthCenterScreen();
+    const mouth = getMouthClientCoords();
     const nearMouth = Math.hypot(e.clientX - mouth.x, e.clientY - mouth.y) < 115;
     setDraggingFood({
       food: st.food,
@@ -728,76 +425,17 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     if (!st) return;
 
     if (!st.moved) {
-      // Crisp single-click feeding!
       const rect = e.currentTarget.getBoundingClientRect();
       setDraggingFood(null);
       launchClickFeed(st.food, rect);
       return;
     }
 
-    const mouth = getMouthCenterScreen();
+    const mouth = getMouthClientCoords();
     const hit = Math.hypot(e.clientX - mouth.x, e.clientY - mouth.y) < 125;
     setDraggingFood(null);
     if (hit) {
       completeChomp(st.food);
-    }
-  };
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
-    const el = containerRef.current;
-    if (!el) return;
-    const rect = el.getBoundingClientRect();
-    if (!rect.width || !rect.height) return;
-    const nx = Math.max(-1, Math.min(1, ((e.clientX - rect.left) / rect.width - 0.5) * 2));
-    const ny = Math.max(-1, Math.min(1, ((e.clientY - rect.top) / rect.height - 0.5) * 2));
-    setParallax({ x: nx, y: ny });
-  };
-
-  const handlePointerLeave = () => {
-    setParallax({ x: 0, y: 0 });
-  };
-
-  const handlePat = (e: React.MouseEvent<HTMLButtonElement>) => {
-    noteUserInteraction();
-    cozyAudio.playPat();
-    bridge.hapticTick('soft');
-    triggerExpressiveWindow(affect.mood === 'idle' ? 'happy' : null, 7500);
-    scheduleBubbleCollapse();
-
-    const rect = e.currentTarget.getBoundingClientRect();
-    const x = e.clientX - rect.left;
-    const y = Math.min(rect.height * 0.55, Math.max(24, e.clientY - rect.top));
-    const tilt = x < rect.width * 0.5 ? -4.2 : 4.2;
-    setPatTilt(tilt);
-
-    const palette = ['#FB7185', '#F6A94B', '#F472B6', '#FDBA74', '#FDE68A', '#FDA4AF'];
-    const glyphs = ['♥', '♥', '✦', '♥', '♥', '✦'];
-    const burst: HeartBurst[] = Array.from({ length: 6 }, (_, i) => ({
-      id: ++heartIdRef.current,
-      x: x + (Math.random() - 0.5) * 46,
-      y: y + (Math.random() - 0.5) * 20,
-      hx: `${(i - 2.5) * 22 + (Math.random() - 0.5) * 18}px`,
-      hr: `${(Math.random() - 0.5) * 32}deg`,
-      color: palette[i % palette.length],
-      size: 13 + (i % 3) * 4,
-      glyph: glyphs[i % glyphs.length],
-    }));
-    setHearts((prev) => [...prev.slice(-14), ...burst]);
-    window.setTimeout(() => {
-      const ids = new Set(burst.map((b) => b.id));
-      setHearts((prev) => prev.filter((h) => !ids.has(h.id)));
-    }, 1100);
-
-    setBouncing(false);
-    setPatGlow(true);
-    window.requestAnimationFrame(() => setBouncing(true));
-    window.setTimeout(() => setBouncing(false), 600);
-    window.setTimeout(() => setPatGlow(false), 720);
-
-    const now = Date.now();
-    if (now - lastPatRef.current > 1200) {
-      lastPatRef.current = now;
-      onPatMochi();
     }
   };
 
@@ -819,102 +457,249 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     }
   };
 
-  const typingHeadTilt = chatOpen && chatVisualState?.userTyping ? -5.2 : 0;
-  const gazeTiltDeg =
-    typingHeadTilt + parallax.x * 2.2 + (effectiveActivity === 'window' ? -1.8 : 0);
-  const rigAnimClass = chewing
-    ? 'animate-mochi-chew'
-    : bouncing
-      ? 'animate-pat-bounce'
-      : isSpeaking
-        ? 'animate-mochi-talk'
-        : 'animate-breathe';
-
+  const greeting = getTimeGreeting();
   const rawSpeech = streamingText.length > 0 ? streamingText : latestAssistant?.content ?? '';
   const shortBubbleText = toHomeBubbleSnippet(rawSpeech);
   const topPad = isNativeAndroid ? 'pt-[max(env(safe-area-inset-top),28px)]' : 'pt-4';
-  const isNightTheme = room.theme === 'rainy' || room.theme === 'starry';
-  const statusDescription = room.timer.active
-    ? `${room.timer.label} ${formatDuration(room.timer.remainingSeconds)}`
-    : `她正在${room.statusPill || '窗边晒暖光'}`;
+  const skyMode = resolveSkyVisualMode(room.theme, routine.isNightHours);
+  const isNightTheme = skyMode === 'night' || skyMode === 'rainy';
 
-  const maskStyle: React.CSSProperties = {
-    WebkitMaskImage: `url(${spriteSrc})`,
-    maskImage: `url(${spriteSrc})`,
-    WebkitMaskSize: 'contain',
-    maskSize: 'contain',
-    WebkitMaskRepeat: 'no-repeat',
-    maskRepeat: 'no-repeat',
-    WebkitMaskPosition: 'center',
-    maskPosition: 'center',
+  const isWalkingToDestination =
+    isAvatarMoving || (!routine.customFloorTarget && arrivedAnchorId !== routine.targetAnchorId);
+
+  const targetSpotLabel = ROOM_ANCHORS[routine.targetAnchorId]?.label ?? '那边';
+  const liveActivitySubtitle = isWalkingToDestination
+    ? routine.customFloorTarget
+      ? '正迈着小短腿走过来…'
+      : `正迈着小短腿走去${targetSpotLabel}…`
+    : routine.statusSubtitle;
+
+  const statusDescription = room.timer.active
+    ? `${room.timer.label} ${formatDuration(room.timer.remainingSeconds)} · 她${liveActivitySubtitle}`
+    : `她${liveActivitySubtitle}`;
+
+  const activeAmbientThought =
+    !chatOpen && !feedTrayOpen && !isWalkingToDestination && bubbleCollapsed && thoughtVisible
+      ? routine.ambientThought
+      : null;
+
+  const creamSurfaceStyle: React.CSSProperties = {
+    backgroundColor: 'rgba(255, 248, 240, 0.96)',
+    color: '#3E261C',
   };
 
   return (
     <div
       ref={containerRef}
-      onPointerMove={handlePointerMove}
-      onPointerLeave={handlePointerLeave}
-      className="relative flex h-full w-full flex-col overflow-hidden bg-[#F5E6D6] select-none"
+      className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-[#F5E6D6] select-none"
     >
-      {/* Layer 1: 2.5D Parallax Cross-Fading Room Backgrounds */}
-      <div
-        className="parallax-layer absolute inset-0"
-        style={{
-          transform: `translate3d(${(-parallax.x * 5).toFixed(2)}px, ${(-parallax.y * 3).toFixed(2)}px, 0) scale(1.035)`,
-        }}
-      >
-        {THEMES.map((t) => (
-          <img
-            key={t}
-            src={mediaUrl(`bg_${t}.jpg`)}
-            alt={t}
-            draggable={false}
-            className={`absolute inset-0 h-full w-full object-cover transition-opacity duration-700 ease-out ${
-              room.theme === t ? 'opacity-100' : 'opacity-0'
-            }`}
-          />
-        ))}
+      {/* Layer 1: Interactive 3D Living Bedroom Stage, Touch Orbit Camera, & Day/Night Vista */}
+      <div className="absolute inset-0 z-[1]">
+        <RoomStage3D
+          theme={room.theme}
+          outfit={room.outfit}
+          placedGifts={room.placedGifts}
+          targetAnchorId={routine.targetAnchorId}
+          customFloorTarget={routine.customFloorTarget}
+          isNightRoutine={routine.isNightHours}
+          chatOpen={chatOpen}
+          feedTrayOpen={feedTrayOpen}
+          isSpeaking={isSpeaking}
+          pokeSeq={pokeSeq}
+          eatSeq={eatSeq}
+          equippedHeadwear={equippedHeadwear}
+          equippedProp={equippedProp}
+          onSelectAnchor={commandAnchor}
+          onSelectFloorPoint={commandFloorPoint}
+          onTapWardrobe={handleTapWardrobe}
+          onTapGift={handleTap3DGift}
+          onPokeMochi={handlePoke3DMochi}
+          onScreenProjection={handleScreenProjection}
+        />
       </div>
 
-      {/* Layer 2: Atmospheric Sunbeam / Lamplight Glow + Real-Time Clock Lighting Layer (P2-4) */}
-      <div
-        className="parallax-layer pointer-events-none absolute -inset-8 opacity-90 mix-blend-screen transition-opacity duration-700"
-        style={{
-          background: getWindowBeamStyle(room.theme),
-          transform: `translate3d(${(parallax.x * 9).toFixed(2)}px, ${(parallax.y * 5).toFixed(2)}px, 0)`,
-        }}
-      />
-      <div
-        aria-hidden="true"
-        className="pointer-events-none absolute inset-0 transition-all duration-1000"
-        style={{ background: dayPeriod.ambientOverlay }}
-      />
-
-      {/* Subtle Ambient Particles */}
+      {/* Subtle Ambient Dust / Light Particles Overlay */}
       <AmbientParticles theme={room.theme} />
 
-      {/* Soft Warm Top & Bottom Scrims */}
+      {/* Soft Warm Top & Bottom Scrims (Pointer-Events-None so 3D Orbit Works Everywhere) */}
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b transition-opacity duration-300 ${
-          chatOpen ? 'opacity-30' : 'opacity-100'
+        className={`pointer-events-none absolute inset-x-0 top-0 z-[8] h-32 bg-gradient-to-b transition-opacity duration-300 ${
+          chatOpen ? 'opacity-25' : 'opacity-100'
         } ${
           isNightTheme
-            ? 'from-[#16121C]/65 via-[#16121C]/25 to-transparent'
-            : 'from-[#4A2C1A]/36 via-[#4A2C1A]/12 to-transparent'
+            ? 'from-[#16121C]/68 via-[#16121C]/26 to-transparent'
+            : 'from-[#4A2C1A]/38 via-[#4A2C1A]/14 to-transparent'
         }`}
       />
       <div
-        className={`pointer-events-none absolute inset-x-0 bottom-0 h-36 bg-gradient-to-t ${
+        className={`pointer-events-none absolute inset-x-0 bottom-0 z-[8] h-36 bg-gradient-to-t ${
           isNightTheme
-            ? 'from-[#16121C]/60 via-[#16121C]/20 to-transparent'
+            ? 'from-[#16121C]/62 via-[#16121C]/20 to-transparent'
             : 'from-[#4A2C1A]/28 via-transparent to-transparent'
         }`}
       />
 
-      {/* Top Header: Hidden Cleanly During Co-Frame Chat so Mochi's Head & Ears Are 100% Unobstructed */}
+      {/* Layer 2: 3D-Projected Head Speech Bubble, Ambient Notes, & Mouth Feeding Targets */}
+      <div className="pointer-events-none absolute inset-0 z-[15] overflow-hidden">
+        {/* Projected 3D Head Anchor */}
+        <div
+          ref={headTrackerRef}
+          className="pointer-events-none absolute left-0 top-0 will-change-transform"
+          style={{ transform: 'translate3d(190px, 240px, 0)' }}
+        >
+          {/* Speech Bubble Centered Above Mochi's Actual 3D Head */}
+          {!chatOpen && (isBusy || shortBubbleText || activeAmbientThought) && (
+            <div className="pointer-events-none absolute bottom-3 left-1/2 flex -translate-x-1/2 flex-col items-center">
+              {isBusy ? (
+                <div
+                  style={creamSurfaceStyle}
+                  className="animate-bubble-in inline-flex items-center gap-1.5 whitespace-nowrap rounded-2xl border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3 py-2 text-[12.5px] font-semibold text-[#3E261C] shadow-[0_10px_24px_rgba(42,22,12,0.16)] backdrop-blur-xl"
+                >
+                  <span className="font-round">{persona.name}正在打字</span>
+                  <span className="inline-flex items-center gap-1 pl-0.5">
+                    <span className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]" />
+                    <span
+                      className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
+                      style={{ animationDelay: '0.2s' }}
+                    />
+                    <span
+                      className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
+                      style={{ animationDelay: '0.4s' }}
+                    />
+                  </span>
+                </div>
+              ) : activeAmbientThought ? (
+                <div
+                  key={`${routine.targetAnchorId}-${activeAmbientThought}`}
+                  style={creamSurfaceStyle}
+                  className="animate-bubble-in w-max max-w-[178px] rounded-2xl border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3 py-1.5 text-center font-round text-[12.5px] font-semibold text-[#3E261C] shadow-[0_8px_20px_rgba(42,22,12,0.15)] backdrop-blur-xl"
+                >
+                  {activeAmbientThought}
+                </div>
+              ) : bubbleCollapsed ? (
+                <div
+                  aria-hidden="true"
+                  style={creamSurfaceStyle}
+                  className="animate-fade-in flex h-7 items-center justify-center rounded-full border border-[#EAD8C3] bg-[#FFF8F0]/95 px-2.5 text-[13px] font-bold tracking-widest text-[#5D3C2E] shadow-[0_6px_16px_rgba(42,22,12,0.12)] backdrop-blur-md"
+                >
+                  …
+                </div>
+              ) : (
+                <div
+                  key={latestAssistant?.id ?? 'bubble'}
+                  style={creamSurfaceStyle}
+                  className="animate-bubble-in w-max max-w-[184px] rounded-[20px] border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3.5 py-2 text-[#3E261C] shadow-[0_10px_26px_rgba(42,22,12,0.16)] backdrop-blur-xl"
+                >
+                  <p className="font-round line-clamp-2 text-[13.5px] font-semibold leading-[1.45] text-[#3E261C]">
+                    {shortBubbleText}
+                  </p>
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* Soft Sleepy Moon Particle When Sleeping on 3D Bed */}
+          {!chatOpen && isSleepingPose && (
+            <span
+              aria-hidden="true"
+              className="animate-sleep-z absolute -top-2 left-6 text-[13px] text-amber-100/90 drop-shadow-[0_2px_8px_rgba(251,191,36,0.45)]"
+              style={{ '--zx': '14px', '--zdur': '3.3s', '--zdelay': '0s' } as React.CSSProperties}
+            >
+              🌙
+            </span>
+          )}
+
+          {/* Floating Musical Notes When Ambient Soundscape Plays */}
+          {isAmbientOn && (
+            <div className="pointer-events-none absolute -top-1 left-1/2 flex w-28 -translate-x-1/2 justify-between" aria-hidden="true">
+              <span
+                className="animate-note-float text-[14px] text-amber-200/90 drop-shadow-[0_2px_8px_rgba(251,191,36,0.55)]"
+                style={{ '--nx': '-14px', '--ndur': '3.5s', '--ndelay': '0s' } as React.CSSProperties}
+              >
+                ♪
+              </span>
+              <span
+                className="animate-note-float text-[14px] text-rose-200/90 drop-shadow-[0_2px_8px_rgba(251,113,133,0.45)]"
+                style={{ '--nx': '16px', '--ndur': '3.9s', '--ndelay': '1.6s' } as React.CSSProperties}
+              >
+                ♫
+              </span>
+            </div>
+          )}
+        </div>
+
+        {/* Projected 3D Mouth Anchor for Drag-to-Feed Target Ring & Floating '+26 🍯' Rewards */}
+        <div
+          ref={mouthTrackerRef}
+          className="pointer-events-none absolute left-0 top-0 will-change-transform"
+          style={{ transform: 'translate3d(190px, 310px, 0)' }}
+        >
+          {draggingFood && (
+            <span
+              aria-hidden="true"
+              className={`animate-mouth-ring pointer-events-none absolute left-0 top-0 -ml-7 -mt-7 h-14 w-14 rounded-full border-2 border-dashed transition-colors ${
+                draggingFood.nearMouth
+                  ? 'border-[#ED8D2B] bg-[#FFF4E4]/45 shadow-[0_0_20px_rgba(246,169,75,0.65)]'
+                  : 'border-white/80 bg-white/15'
+              }`}
+            />
+          )}
+
+          {mouthRewards.map((mr) => (
+            <span
+              key={mr.id}
+              aria-hidden="true"
+              className="animate-mouth-reward pointer-events-none absolute -top-10 left-6 whitespace-nowrap rounded-full border border-white/95 bg-[#FFF8EB]/96 px-2.5 py-1 font-round text-[13px] font-bold text-[#B85E0F] shadow-[0_6px_18px_rgba(184,94,15,0.22)]"
+            >
+              {mr.label}
+            </span>
+          ))}
+        </div>
+
+        {/* Flying Snack Emoji Flying Directly to Mochi's Projected 3D Mouth */}
+        {flyingSnack && (
+          <span
+            key={flyingSnack.id}
+            aria-hidden="true"
+            className="animate-food-fly pointer-events-none absolute z-40 -ml-5 -mt-5 text-[36px] drop-shadow-[0_6px_14px_rgba(44,24,12,0.28)]"
+            style={
+              {
+                left: `${flyingSnack.targetX}px`,
+                top: `${flyingSnack.targetY}px`,
+                '--fx-start': `${flyingSnack.startDx.toFixed(1)}px`,
+                '--fy-start': `${flyingSnack.startDy.toFixed(1)}px`,
+              } as React.CSSProperties
+            }
+          >
+            {flyingSnack.emoji}
+          </span>
+        )}
+
+        {/* Warm Rose/Honey Heart Burst Particles on 3D Character Poke */}
+        {hearts.map((h) => (
+          <span
+            key={h.id}
+            className="animate-heart-rise pointer-events-none absolute"
+            style={
+              {
+                left: `${h.x}px`,
+                top: `${h.y}px`,
+                color: h.color,
+                fontSize: `${h.size}px`,
+                '--hx': h.hx,
+                '--hr': h.hr,
+              } as React.CSSProperties
+            }
+          >
+            {h.glyph}
+          </span>
+        ))}
+      </div>
+
+      {/* Top Header: Greeting + Dynamic 3D Routine Activity Subtitle (Hidden During Co-Frame Chat) */}
       <header
-        className={`relative z-20 flex items-start justify-between gap-3 px-4 transition-all duration-200 ${topPad} ${
-          chatOpen ? 'pointer-events-none -translate-y-3 opacity-0' : 'translate-y-0 opacity-100'
+        className={`pointer-events-none relative z-20 flex items-start justify-between gap-3 px-4 transition-all duration-200 ${topPad} ${
+          chatOpen ? '-translate-y-3 opacity-0' : 'translate-y-0 opacity-100'
         }`}
       >
         <div
@@ -922,7 +707,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
           onPointerUp={handleGreetingPointerEnd}
           onPointerLeave={handleGreetingPointerEnd}
           onPointerCancel={handleGreetingPointerEnd}
-          className="min-w-0"
+          className={`${chatOpen ? 'pointer-events-none' : 'pointer-events-auto'} min-w-0`}
         >
           <h1 className="font-round truncate text-[21px] font-bold tracking-[-0.01em] text-[#FFFDF9] drop-shadow-[0_2px_10px_rgba(44,22,10,0.48)]">
             {greeting}，{persona.userNickname || '朋友'}
@@ -941,7 +726,9 @@ export const RoomStage: React.FC<RoomStageProps> = ({
           }}
           title="菜单与偏好"
           aria-label="打开菜单"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/80 bg-[#FFF8F0]/86 text-[#4A2F23] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_20px_rgba(42,22,12,0.16)] backdrop-blur-xl transition hover:bg-[#FFF8F0]/96 active:scale-90"
+          className={`${
+            chatOpen ? 'pointer-events-none' : 'pointer-events-auto'
+          } flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/80 bg-[#FFF8F0]/86 text-[#4A2F23] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_20px_rgba(42,22,12,0.16)] backdrop-blur-xl transition hover:bg-[#FFF8F0]/96 active:scale-90`}
         >
           <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" fill="none" aria-hidden="true">
             <path d="M5 7.5H19" stroke="#5D3C2E" strokeWidth="2.2" strokeLinecap="round" />
@@ -952,339 +739,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
         </button>
       </header>
 
-      {/* Layer 3: Placed Permanent Gifts Anchored to Scene Furniture */}
-      <div
-        className={`parallax-layer pointer-events-none absolute inset-0 z-[12] transition-opacity duration-300 ${
-          chatOpen || feedTrayOpen ? 'opacity-20' : 'opacity-100'
-        }`}
-        style={{
-          transform: `translate3d(${(-parallax.x * 8).toFixed(2)}px, ${(-parallax.y * 4).toFixed(2)}px, 0)`,
-        }}
-      >
-        {Object.entries(GIFT_SLOTS).map(([giftId, slot]) => {
-          if (!room.placedGifts.includes(giftId)) return null;
-          return (
-            <div
-              key={giftId}
-              className={`absolute flex flex-col items-center ${slot.anchorClass}`}
-            >
-              {slot.glow && (
-                <span
-                  className="pointer-events-none absolute -inset-3 rounded-full opacity-80 blur-lg"
-                  style={{ background: 'radial-gradient(circle, rgba(253,224,115,0.55) 0%, transparent 72%)' }}
-                />
-              )}
-              <img
-                src={mediaUrl(slot.file)}
-                alt={slot.label}
-                draggable={false}
-                style={{ filter: getCharacterThemeFilter(room.theme) }}
-                className={`relative z-10 h-auto w-full object-contain ${slot.imgTransformClass}`}
-              />
-              <span aria-hidden="true" className={`pointer-events-none rounded-full ${slot.shadowClass}`} />
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Layer 4: Foreground Stage — Living Mochi + Co-Frame Chat Framing + Stage Feeding Mouth Target */}
-      <main className="pointer-events-none relative z-[14] flex flex-1 flex-col items-center justify-end pb-[86px]">
-        <div
-          className="parallax-layer flex flex-col items-center"
-          style={{
-            transform: `translate3d(${(-parallax.x * 10).toFixed(2)}px, ${(-parallax.y * 4).toFixed(2)}px, 0)`,
-          }}
-        >
-          <div
-            className={`pointer-events-auto relative flex flex-col items-center transition-all duration-300 ease-out ${
-              chatOpen
-                ? '-translate-y-[35vh] scale-[0.92]'
-                : feedTrayOpen
-                  ? '-translate-y-[8vh] scale-[0.95]'
-                  : 'translate-y-0 scale-100'
-            }`}
-          >
-            <div
-              className="relative flex flex-col items-center"
-              style={{
-                transform: `translate3d(${targetActivityX}px, 0, 0)`,
-                transition: 'transform 2.4s cubic-bezier(0.34, 1.2, 0.64, 1)',
-              }}
-            >
-              {/* Ambient Outfit Aura */}
-              <div
-                className="pointer-events-none absolute -inset-6 rounded-full transition-all duration-500"
-                style={{ background: outfitAura.glow }}
-              />
-
-              {/* Warm Rim-Glow on Head-Pat */}
-              <div
-                className={`pointer-events-none absolute -inset-3 rounded-full transition-opacity duration-500 ${
-                  patGlow ? 'opacity-95' : 'opacity-0'
-                }`}
-                style={{
-                  background:
-                    'radial-gradient(circle, rgba(253,224,71,0.34) 0%, rgba(251,113,133,0.18) 46%, transparent 72%)',
-                }}
-              />
-
-              {/* Compact Speech Bubble: Cream Base + Cocoa Text + >=16px Viewport Safe Margin & Auto-Flip Left Near Right Window */}
-              {!chatOpen && spriteLoaded && (isBusy || shortBubbleText || activityThought) && (() => {
-                const flipLeft = targetActivityX > 0;
-                const posClass = flipLeft
-                  ? 'right-[46%] -top-9 items-end'
-                  : 'left-[46%] -top-9 items-start';
-                const tailClass = flipLeft ? 'rounded-br-[6px]' : 'rounded-bl-[6px]';
-                const creamSurfaceStyle: React.CSSProperties = {
-                  backgroundColor: 'rgba(255, 248, 240, 0.96)',
-                  color: '#3E261C',
-                };
-                return (
-                  <div className={`pointer-events-none absolute z-30 flex flex-col ${posClass}`}>
-                    {isBusy ? (
-                      <div
-                        style={creamSurfaceStyle}
-                        className={`animate-bubble-in inline-flex items-center gap-1.5 rounded-2xl ${tailClass} border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3 py-2 text-[12.5px] font-semibold text-[#3E261C] shadow-[0_10px_24px_rgba(42,22,12,0.16)] backdrop-blur-xl`}
-                      >
-                        <span className="font-round">{persona.name}正在打字</span>
-                        <span className="inline-flex items-center gap-1 pl-0.5">
-                          <span className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]" />
-                          <span
-                            className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
-                            style={{ animationDelay: '0.2s' }}
-                          />
-                          <span
-                            className="animate-typing-dot h-1.5 w-1.5 rounded-full bg-[#ED8D2B]"
-                            style={{ animationDelay: '0.4s' }}
-                          />
-                        </span>
-                      </div>
-                    ) : activityThought ? (
-                      <div
-                        key={effectiveActivity}
-                        style={creamSurfaceStyle}
-                        className={`animate-bubble-in max-w-[168px] rounded-2xl ${tailClass} border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3 py-1.5 font-round text-[12.5px] font-semibold text-[#3E261C] shadow-[0_8px_20px_rgba(42,22,12,0.15)] backdrop-blur-xl`}
-                      >
-                        {activityThought}
-                      </div>
-                    ) : bubbleCollapsed ? (
-                      <div
-                        aria-hidden="true"
-                        style={creamSurfaceStyle}
-                        className="animate-fade-in flex h-7 items-center justify-center rounded-full border border-[#EAD8C3] bg-[#FFF8F0]/95 px-2.5 text-[13px] font-bold tracking-widest text-[#5D3C2E] shadow-[0_6px_16px_rgba(42,22,12,0.12)] backdrop-blur-md"
-                      >
-                        …
-                      </div>
-                    ) : (
-                      <div
-                        key={latestAssistant?.id ?? 'bubble'}
-                        style={creamSurfaceStyle}
-                        className={`animate-bubble-in max-w-[172px] rounded-[20px] ${tailClass} border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3.5 py-2 text-[#3E261C] shadow-[0_10px_26px_rgba(42,22,12,0.16)] backdrop-blur-xl`}
-                      >
-                        <p className="font-round line-clamp-2 text-[13.5px] font-semibold leading-[1.45] text-[#3E261C]">
-                          {shortBubbleText}
-                        </p>
-                      </div>
-                    )}
-                  </div>
-                );
-              })()}
-
-              {/* Soft Sleepy Moon Particle During Autonomous Doze */}
-              {!chatOpen && effectiveActivity === 'doze' && (
-                <div className="pointer-events-none absolute right-5 top-4 z-20" aria-hidden="true">
-                  <span
-                    className="animate-sleep-z absolute right-0 top-2 text-[13px] text-amber-100/90 drop-shadow-[0_2px_8px_rgba(251,191,36,0.45)]"
-                    style={{ '--zx': '14px', '--zdur': '3.3s', '--zdelay': '0s' } as React.CSSProperties}
-                  >
-                    🌙
-                  </span>
-                </div>
-              )}
-
-              {/* Floating Musical Notes When Ambient Soundscape Plays */}
-              {isAmbientOn && (
-                <div className="pointer-events-none absolute inset-x-0 top-4 z-20 flex justify-between px-10" aria-hidden="true">
-                  <span
-                    className="animate-note-float text-[14px] text-amber-200/90 drop-shadow-[0_2px_8px_rgba(251,191,36,0.55)]"
-                    style={{ '--nx': '-14px', '--ndur': '3.5s', '--ndelay': '0s' } as React.CSSProperties}
-                  >
-                    ♪
-                  </span>
-                  <span
-                    className="animate-note-float text-[14px] text-rose-200/90 drop-shadow-[0_2px_8px_rgba(251,113,133,0.45)]"
-                    style={{ '--nx': '16px', '--ndur': '3.9s', '--ndelay': '1.6s' } as React.CSSProperties}
-                  >
-                    ♫
-                  </span>
-                </div>
-              )}
-
-              {/* Walking Step-Bob + Gaze/Typing Tilt + 1.2x Enlarged Character */}
-              <div className={isWalking ? 'animate-mochi-walk' : ''}>
-                <div
-                  className="transition-transform duration-200 ease-out"
-                  style={{
-                    transformOrigin: '50% 90%',
-                    transform: `rotate(${gazeTiltDeg.toFixed(2)}deg)`,
-                  }}
-                >
-                  {/* Button #2 of 6: Mochi Character */}
-                  <button
-                    ref={mochiBtnRef}
-                    type="button"
-                    onClick={handlePat}
-                    aria-label={`摸摸${persona.name}的头`}
-                    style={{ '--pat-tilt': `${patTilt}deg` } as React.CSSProperties}
-                    className={`relative z-10 h-[318px] w-[282px] cursor-pointer touch-manipulation focus:outline-none ${rigAnimClass}`}
-                  >
-                    <div className={`relative h-full w-full ${poseSettling ? 'animate-pose-settle' : ''}`}>
-                      <div
-                        className="relative h-full w-full transition-transform duration-75 ease-out"
-                        style={{
-                          transformOrigin: '50% 60%',
-                          transform:
-                            isBlinking && !bouncing
-                              ? 'translateY(1.5px) scaleX(1.008) scaleY(0.985)'
-                              : 'translateY(0) scale(1)',
-                        }}
-                      >
-                        {fadingOutSprite && (
-                          <img
-                            src={fadingOutSprite}
-                            alt=""
-                            aria-hidden="true"
-                            draggable={false}
-                            style={{ filter: getCharacterThemeFilter(room.theme) }}
-                            className="pointer-events-none absolute inset-0 h-full w-full object-contain opacity-0 transition-opacity duration-150"
-                          />
-                        )}
-                        <img
-                          ref={mainSpriteImgRef}
-                          src={spriteSrc}
-                          alt={`${persona.name}（${rigMoodMeta.label}）`}
-                          draggable={false}
-                          onLoad={() => setSpriteLoaded(true)}
-                          style={{ filter: getCharacterThemeFilter(room.theme) }}
-                          className={`h-full w-full object-contain transition-all duration-150 ${
-                            spriteLoaded ? 'opacity-100' : 'opacity-0'
-                          } ${isBlinking && !bouncing ? 'brightness-[0.98]' : ''}`}
-                        />
-
-                        {/* Masked Directional Room Lighting Tint */}
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 mix-blend-multiply transition-all duration-700"
-                          style={{
-                            ...maskStyle,
-                            background: getCharacterMultiplyTint(room.theme),
-                          }}
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="pointer-events-none absolute inset-0 mix-blend-screen transition-all duration-700"
-                          style={{
-                            ...maskStyle,
-                            background: getCharacterRimGlow(room.theme),
-                          }}
-                        />
-
-                        {/* Equipped Headwear & Prop Overlay */}
-                        <MochiAccessoryLayer headwear={equippedHeadwear} prop={equippedProp} />
-                      </div>
-                    </div>
-
-                    {/* Soft Mouth Target Ring When Dragging a Snack */}
-                    {draggingFood && (
-                      <span
-                        aria-hidden="true"
-                        className={`animate-mouth-ring pointer-events-none absolute left-1/2 top-[43%] z-30 h-14 w-14 rounded-full border-2 border-dashed transition-colors ${
-                          draggingFood.nearMouth
-                            ? 'border-[#ED8D2B] bg-[#FFF4E4]/45 shadow-[0_0_20px_rgba(246,169,75,0.65)]'
-                            : 'border-white/80 bg-white/15'
-                        }`}
-                      />
-                    )}
-
-                    {/* Flying Snack Emoji (Single-Click Fly-to-Mouth) */}
-                    {flyingSnack && (
-                      <span
-                        key={flyingSnack.id}
-                        aria-hidden="true"
-                        className="animate-food-fly pointer-events-none absolute left-1/2 top-[43%] z-40 -ml-5 -mt-5 text-[36px] drop-shadow-[0_6px_14px_rgba(44,24,12,0.28)]"
-                        style={
-                          {
-                            '--fx-start': `${flyingSnack.startDx.toFixed(1)}px`,
-                            '--fy-start': `${flyingSnack.startDy.toFixed(1)}px`,
-                          } as React.CSSProperties
-                        }
-                      >
-                        {flyingSnack.emoji}
-                      </span>
-                    )}
-
-                    {/* Mouth Floating Reward Particle (+26 🍯) — Floats Outward Upper-Right Clear of Her Face! */}
-                    {mouthRewards.map((mr) => (
-                      <span
-                        key={mr.id}
-                        aria-hidden="true"
-                        className="animate-mouth-reward pointer-events-none absolute -right-4 top-[24%] z-40 whitespace-nowrap rounded-full border border-white/95 bg-[#FFF8EB]/96 px-2.5 py-1 font-round text-[13px] font-bold text-[#B85E0F] shadow-[0_6px_18px_rgba(184,94,15,0.22)]"
-                      >
-                        {mr.label}
-                      </span>
-                    ))}
-
-                    {/* Warm Rose/Honey Heart Burst Particles */}
-                    {hearts.map((h) => (
-                      <span
-                        key={h.id}
-                        className="animate-heart-rise pointer-events-none absolute"
-                        style={
-                          {
-                            left: `${h.x}px`,
-                            top: `${h.y}px`,
-                            color: h.color,
-                            fontSize: `${h.size}px`,
-                            '--hx': h.hx,
-                            '--hr': h.hr,
-                          } as React.CSSProperties
-                        }
-                      >
-                        {h.glyph}
-                      </span>
-                    ))}
-                  </button>
-                </div>
-              </div>
-
-              {/* Dual-Layer Grounded Elliptical Contact Shadow (Hidden Until Sprite Finishes Loading) */}
-              <div
-                className={`pointer-events-none relative -mt-3.5 flex flex-col items-center transition-all duration-300 ${
-                  !spriteLoaded
-                    ? 'opacity-0'
-                    : chatOpen
-                      ? 'scale-x-95 opacity-80'
-                      : 'opacity-100'
-                }`}
-                aria-hidden="true"
-              >
-                <div
-                  className={`h-5 w-44 rounded-full bg-[#3A1F10]/30 blur-[6px] transition-all duration-300 ${
-                    bouncing || chewing ? 'scale-x-125 scale-y-90 opacity-45' : 'animate-shadow-breathe'
-                  }`}
-                />
-                <div
-                  className={`-mt-3.5 h-2.5 w-28 rounded-full bg-[#241107]/35 blur-[3px] transition-transform duration-300 ${
-                    bouncing || chewing ? 'scale-x-125' : ''
-                  }`}
-                />
-              </div>
-            </div>
-          </div>
-        </div>
-      </main>
-
-      {/* Inline Stage Snack Feeding Tray (P1-4: Single-Click Flies to Mouth + Drag-to-Mouth Supported) */}
+      {/* Inline Stage Snack Feeding Tray (Single-Click Flies to 3D Mouth + Drag-to-3D-Mouth) */}
       {feedTrayOpen && !chatOpen && (
         <section className="animate-sheet-up absolute inset-x-0 bottom-0 z-30 rounded-t-[28px] border-t border-white/95 bg-[#FFF8F0]/96 px-4 pb-[max(env(safe-area-inset-bottom),16px)] pt-3 shadow-[0_-16px_44px_rgba(44,24,12,0.20)] backdrop-blur-2xl">
           <div className="flex items-center justify-between gap-2">

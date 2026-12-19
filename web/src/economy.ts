@@ -54,7 +54,7 @@ const DEFAULT_ECONOMY: EconomyState = {
   plan: 'free',
   lastCheckInDate: '',
   unlockedOutfits: ['classic_cream', 'berry_pink'],
-  unlockedThemes: ['sunset', 'rainy'],
+  unlockedThemes: ['sunset', 'rainy', 'starry'],
   unlockedAccessories: ['none', 'sakura_clip', 'clover_badge'],
   equippedHeadwear: 'none',
   equippedProp: 'none',
@@ -67,7 +67,7 @@ const DEMO_ECONOMY: EconomyState = {
   plan: 'free',
   lastCheckInDate: '',
   unlockedOutfits: ['classic_cream', 'berry_pink'],
-  unlockedThemes: ['sunset', 'rainy'],
+  unlockedThemes: ['sunset', 'rainy', 'starry'],
   unlockedAccessories: ['none', 'sakura_clip', 'clover_badge'],
   equippedHeadwear: 'sakura_clip',
   equippedProp: 'none',
@@ -87,7 +87,7 @@ export const ITEM_PRICES: Record<string, number> = {
 };
 
 export function isItemUnlocked(state: EconomyState, id: string, unlockedGifts: string[] = []): boolean {
-  if (id === 'none') return true;
+  if (id === 'none' || id === 'starry') return true;
   if (state.isPlus) return true;
   if (!(id in ITEM_PRICES)) return true;
   return (
@@ -141,9 +141,13 @@ export function loadEconomy(): EconomyState {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return { ...DEFAULT_ECONOMY };
     const parsed = JSON.parse(raw) as Partial<EconomyState>;
+    const mergedThemes = Array.isArray(parsed.unlockedThemes)
+      ? Array.from(new Set([...parsed.unlockedThemes, 'sunset', 'rainy', 'starry']))
+      : DEFAULT_ECONOMY.unlockedThemes;
     return {
       ...DEFAULT_ECONOMY,
       ...parsed,
+      unlockedThemes: mergedThemes,
       unlockedAccessories: Array.isArray(parsed.unlockedAccessories)
         ? parsed.unlockedAccessories
         : DEFAULT_ECONOMY.unlockedAccessories,

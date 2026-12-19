@@ -16,7 +16,7 @@ import { SettingsModal, type ConnectionTestResult } from './components/SettingsM
 import { SoulSyncOverlay, type SoulSyncState } from './components/SoulSyncOverlay';
 import { VoiceCallModal } from './components/VoiceCallModal';
 import { pickWhileAwayStory, WhileAwayCard, type WhileAwayInfo } from './components/WhileAwayCard';
-import { getDefaultThemeByHour } from './utils';
+import { getDayPeriodByHour, getDefaultThemeByHour } from './utils';
 import {
   activateMochiPlus,
   equipAccessory,
@@ -66,8 +66,36 @@ interface ProactiveBannerState {
 
 const DEV_MODE_STORAGE_KEY = 'mochi_dev_mode_v1';
 const LAST_VISIT_STORAGE_KEY = 'mochi_last_visit_at_v1';
-const MANUAL_THEME_STORAGE_KEY = 'mochi_manual_theme_v1';
+const MANUAL_THEME_STORAGE_KEY = 'mochi_manual_theme_v2';
+const LEGACY_MANUAL_THEME_KEY = 'mochi_manual_theme_v1';
 const SKIPPED_NICK_STORAGE_KEY = 'mochi_skipped_nick_state_v1'; // 'need_ask' | 'await_reply' | 'done'
+
+function readFreshManualThemeOverride(): RoomTheme | null {
+  try {
+    localStorage.removeItem(LEGACY_MANUAL_THEME_KEY);
+    const raw = localStorage.getItem(MANUAL_THEME_STORAGE_KEY);
+    if (!raw) return null;
+    const saved = JSON.parse(raw) as { theme?: RoomTheme; period?: string; ts?: number };
+    const currentPeriod = getDayPeriodByHour().period;
+    if (
+      saved &&
+      typeof saved.theme === 'string' &&
+      saved.period === currentPeriod &&
+      typeof saved.ts === 'number' &&
+      Date.now() - saved.ts < 3 * 3600_000
+    ) {
+      return saved.theme;
+    }
+    localStorage.removeItem(MANUAL_THEME_STORAGE_KEY);
+  } catch {
+    try {
+      localStorage.removeItem(MANUAL_THEME_STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }
+  return null;
+}
 
 export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<AppSnapshotDto>(() => bridge.getBootstrapState());
@@ -230,7 +258,7 @@ export const App: React.FC = () => {
     const checkVisitAndLighting = () => {
       const now = Date.now();
       try {
-        const manualTheme = localStorage.getItem(MANUAL_THEME_STORAGE_KEY);
+        const manualTheme = readFreshManualThemeOverride();
         if (!manualTheme) {
           const auto = getDefaultThemeByHour();
           if (snapshot.room.theme !== auto.theme && !snapshot.room.timer.active) {
@@ -572,11 +600,14 @@ export const App: React.FC = () => {
     setEconomy(loadDemoEconomy());
     setUnlockedGifts(['retro_console', 'teddy_bear']);
     try {
-      localStorage.setItem(MANUAL_THEME_STORAGE_KEY, '1');
+      localStorage.removeItem(LEGACY_MANUAL_THEME_KEY);
+      localStorage.removeItem(MANUAL_THEME_STORAGE_KEY);
       localStorage.setItem(SKIPPED_NICK_STORAGE_KEY, 'done');
     } catch {
       // ignore
     }
+    const auto = getDefaultThemeByHour();
+    bridge.interact({ type: 'theme', theme: auto.theme });
     setSettingsOpen(false);
     if (bridge.isNative()) {
       setSnapshot(bridge.getBootstrapState());
@@ -916,7 +947,15 @@ export const App: React.FC = () => {
           onChangeOutfit={(outfit: OutfitId) => bridge.interact({ type: 'outfit', outfit })}
           onChangeTheme={(theme: RoomTheme) => {
             try {
-              localStorage.setItem(MANUAL_THEME_STORAGE_KEY, '1');
+              localStorage.removeItem(LEGACY_MANUAL_THEME_KEY);
+              localStorage.setItem(
+                MANUAL_THEME_STORAGE_KEY,
+                JSON.stringify({
+                  theme,
+                  period: getDayPeriodByHour().period,
+                  ts: Date.now(),
+                }),
+              );
             } catch {
               // ignore
             }

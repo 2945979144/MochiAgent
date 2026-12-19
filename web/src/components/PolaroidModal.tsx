@@ -2,7 +2,9 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Camera, Copy, Download, ImagePlus, Sparkles, X } from 'lucide-react';
 import { cozyAudio } from '../audio';
 import { bridge } from '../bridge';
-import type { AppSnapshotDto, Mood, RoomTheme } from '../types';
+import { captureLive3DStageSnapshot } from '../scene3d/captureBridge3D';
+import { resolveSkyVisualMode, type SkyVisualMode } from '../scene3d/DayNightSky3D';
+import type { AppSnapshotDto, Mood } from '../types';
 import { getMochiSprite, mediaUrl } from '../utils';
 
 export interface PolaroidModalProps {
@@ -68,10 +70,10 @@ const FRAME_STYLES: {
   },
 ];
 
-const THEME_LABELS: Record<RoomTheme, string> = {
+const SKY_MODE_LABELS: Record<SkyVisualMode, string> = {
   sunset: '落日暖阳',
-  sakura: '樱花窗边',
-  starry: '星夜暖灯',
+  morning: '晨光窗边',
+  night: '星夜暖灯',
   rainy: '听雨小屋',
 };
 
@@ -277,16 +279,21 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
   const [frameStyle, setFrameStyle] = useState<FrameStyleId>('sakura');
   const [caption, setCaption] = useState<string>('');
   const [realPhotoDataUrl, setRealPhotoDataUrl] = useState<string | null>(null);
+  const [live3DSnapshotUrl, setLive3DSnapshotUrl] = useState<string | null>(null);
+  const [useLive3DScene, setUseLive3DScene] = useState<boolean>(true);
   const [flashing, setFlashing] = useState(false);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
     if (open) {
       const initMood: Mood = affect.mood || 'happy';
+      const snap3d = captureLive3DStageSnapshot();
       setPoseMood(initMood);
       setFrameStyle('sakura');
       setStep('pose');
       setRealPhotoDataUrl(null);
+      setLive3DSnapshotUrl(snap3d);
+      setUseLive3DScene(Boolean(snap3d));
       const opt = POSE_OPTIONS.find((p) => p.mood === initMood) ?? POSE_OPTIONS[0];
       setCaption(opt.defaultLine(persona.name));
     }
@@ -336,11 +343,18 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
         })
         .filter((u): u is string => Boolean(u));
 
-      const [bgImg, realImg, mochiImg, giftImg] = await Promise.all([
-        loadCanvasImage(bgUrl),
+      const shouldRenderLive3D = !realPhotoDataUrl && useLive3DScene && Boolean(live3DSnapshotUrl);
+
+      const [bgImg, realImg, live3DImg, mochiImg, giftImg] = await Promise.all([
+        shouldRenderLive3D ? Promise.resolve(null) : loadCanvasImage(bgUrl),
         realPhotoDataUrl ? loadCanvasImage(realPhotoDataUrl) : Promise.resolve(null),
+        shouldRenderLive3D && live3DSnapshotUrl
+          ? loadCanvasImage(live3DSnapshotUrl)
+          : Promise.resolve(null),
         loadCanvasImage(mochiUrl),
-        placedGiftEntries[0] ? loadCanvasImage(placedGiftEntries[0]) : Promise.resolve(null),
+        !shouldRenderLive3D && placedGiftEntries[0]
+          ? loadCanvasImage(placedGiftEntries[0])
+          : Promise.resolve(null),
       ]);
 
       if (cancelled) return;
@@ -382,13 +396,14 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
       drawRoundedRectPath(ctx, PHOTO_X, PHOTO_Y, PHOTO_W, PHOTO_H, 18);
       ctx.clip();
 
-      const sceneImg = realImg ?? bgImg;
+      const isLive3DActive = !realImg && Boolean(live3DImg && live3DImg.naturalWidth > 0);
+      const sceneImg = realImg ?? (isLive3DActive ? live3DImg : bgImg);
       if (sceneImg && sceneImg.naturalWidth > 0 && sceneImg.naturalHeight > 0) {
         const scale = Math.max(PHOTO_W / sceneImg.naturalWidth, PHOTO_H / sceneImg.naturalHeight);
         const dw = sceneImg.naturalWidth * scale;
         const dh = sceneImg.naturalHeight * scale;
         const dx = PHOTO_X + (PHOTO_W - dw) * 0.5;
-        const dy = PHOTO_Y + (PHOTO_H - dh) * 0.52;
+        const dy = PHOTO_Y + (PHOTO_H - dh) * (isLive3DActive ? 0.46 : 0.52);
         ctx.drawImage(sceneImg, dx, dy, dw, dh);
       } else {
         ctx.fillStyle = '#F3DFC8';
@@ -425,7 +440,8 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
           ctx.drawImage(mochiImg, mx, my, mw, mh);
           ctx.restore();
         }
-      } else {
+      } else if (!isLive3DActive) {
+        // 2D Composite Fallback when WebGL snapshot is unavailable or user chose 2D portrait
         // Optional placed gift in corner
         if (giftImg && giftImg.naturalWidth > 0) {
           const ratio = Math.min(132 / giftImg.naturalWidth, 132 / giftImg.naturalHeight);
@@ -612,8 +628,9 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
       ctx.font = '600 23px "LXGW WenKai", "LXGW WenKai Screen", "PingFang SC", serif';
       ctx.fillStyle = '#5D3C2E';
       ctx.textBaseline = 'alphabetic';
+      const resolvedSkyMode = resolveSkyVisualMode(room.theme);
       ctx.fillText(
-        `在一起的第 ${room.companionDays} 天 · ${realImg ? '实景合拍' : THEME_LABELS[room.theme]}`,
+        `在一起的第 ${room.companionDays} 天 · ${realImg ? '实景合拍' : SKY_MODE_LABELS[resolvedSkyMode]}`,
         marginLeft,
         1046,
       );
@@ -659,6 +676,8 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
     activeFrame,
     activeCaption,
     realPhotoDataUrl,
+    live3DSnapshotUrl,
+    useLive3DScene,
     room.theme,
     room.outfit,
     room.placedGifts,
@@ -835,38 +854,74 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
           })}
         </div>
 
-        {/* Step 1: 6 Expression Poses in Current Outfit */}
+        {/* Step 1: Live 3D Camera View (Default) / 2D Close-Up + 6 Mood Seals & Captions */}
         {step === 'pose' && (
-          <div className="hide-scrollbar flex gap-2 overflow-x-auto pb-1">
-            {POSE_OPTIONS.map((opt) => {
-              const selected = poseMood === opt.mood;
-              return (
-                <button
-                  key={opt.mood}
-                  type="button"
-                  onClick={() => {
-                    cozyAudio.playTap();
-                    bridge.hapticTick('soft');
-                    setPoseMood(opt.mood);
-                    setCaption(opt.defaultLine(persona.name));
-                  }}
-                  className={`flex w-[74px] shrink-0 flex-col items-center rounded-2xl border p-1.5 transition active:scale-95 ${
-                    selected
-                      ? 'border-[#F6A94B] bg-[#FFF4E4] ring-1 ring-[#F6A94B]/50'
-                      : 'border-[#EADACA] bg-white hover:border-[#D8B188]'
-                  }`}
-                >
-                  <img
-                    src={getMochiSprite(opt.mood, room.outfit)}
-                    alt={opt.label}
-                    className="h-11 w-11 object-contain"
-                  />
-                  <span className="mt-1 text-[11.5px] font-semibold text-[#3E261C]">
-                    {opt.label}
-                  </span>
-                </button>
-              );
-            })}
+          <div className="space-y-1.5">
+            {live3DSnapshotUrl && !realPhotoDataUrl && (
+              <div className="flex items-center justify-between gap-2 px-0.5">
+                <span className="text-[11.5px] font-medium text-[#7B5443]">
+                  {useLive3DScene ? '已取景当前小屋视角 · 点心情换印章寄语' : '特写立绘模式'}
+                </span>
+                <div className="inline-flex rounded-full border border-[#EADACA] bg-[#F8EFE3] p-0.5 text-[11px] font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cozyAudio.playTap();
+                      setUseLive3DScene(true);
+                    }}
+                    className={`rounded-full px-2.5 py-0.5 transition ${
+                      useLive3DScene ? 'bg-white text-[#9A5210] shadow-sm' : 'text-[#7B5443]'
+                    }`}
+                  >
+                    小屋实拍
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      cozyAudio.playTap();
+                      setUseLive3DScene(false);
+                    }}
+                    className={`rounded-full px-2.5 py-0.5 transition ${
+                      !useLive3DScene ? 'bg-white text-[#9A5210] shadow-sm' : 'text-[#7B5443]'
+                    }`}
+                  >
+                    插画特写
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="hide-scrollbar flex gap-2 overflow-x-auto pb-1">
+              {POSE_OPTIONS.map((opt) => {
+                const selected = poseMood === opt.mood;
+                return (
+                  <button
+                    key={opt.mood}
+                    type="button"
+                    onClick={() => {
+                      cozyAudio.playTap();
+                      bridge.hapticTick('soft');
+                      setPoseMood(opt.mood);
+                      setCaption(opt.defaultLine(persona.name));
+                    }}
+                    className={`flex w-[74px] shrink-0 flex-col items-center rounded-2xl border p-1.5 transition active:scale-95 ${
+                      selected
+                        ? 'border-[#F6A94B] bg-[#FFF4E4] ring-1 ring-[#F6A94B]/50'
+                        : 'border-[#EADACA] bg-white hover:border-[#D8B188]'
+                    }`}
+                  >
+                    <img
+                      src={getMochiSprite(opt.mood, room.outfit)}
+                      alt={opt.label}
+                      className="h-11 w-11 object-contain"
+                    />
+                    <span className="mt-1 text-[11.5px] font-semibold text-[#3E261C]">
+                      {opt.label}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
           </div>
         )}
 
