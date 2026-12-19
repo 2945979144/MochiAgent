@@ -4,7 +4,7 @@ import {
   pingDeepSeekWeb,
   savePersistedWebSettings,
   streamDeepSeekWebCompletion,
-} from './liveWebAgent';
+} from './gateway/llmGateway';
 import type {
   AffectDeltaDto,
   AffectDto,

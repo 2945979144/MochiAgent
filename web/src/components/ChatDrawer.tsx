@@ -15,7 +15,7 @@ import {
   getMochiSprite,
   splitIntoChatBubbles,
 } from '../utils';
-import { analyzeUploadedImageFile, PHOTO_PRESETS, type AnalyzedPhoto } from '../vision';
+import { analyzeUploadedImageFile, PHOTO_PRESETS, type AnalyzedPhoto } from '../gateway/visionGateway';
 
 export interface ChatVisualState {
   userTyping: boolean;

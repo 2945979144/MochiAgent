@@ -18,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { cozyAudio } from '../audio';
+import { VoiceModelLabCard } from './VoiceModelLabCard';
 import type {
   OverlayStateDto,
   PermissionsDto,
@@ -280,6 +281,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </button>
             </div>
           </section>
+
+          {/* 2B. 声线与听觉模型对比试听台 */}
+          <VoiceModelLabCard petName={personaDraft.name || '麻薯'} />
 
           {/* 3. 提醒时段 */}
           <section className="space-y-3 rounded-[24px] border border-[#EFE0CE] bg-white/92 p-4 shadow-[0_6px_20px_rgba(62,38,28,0.04)]">

@@ -1,4 +1,4 @@
-import type { SettingsDto } from './types';
+import type { SettingsDto } from '../types';
 
 const SETTINGS_STORAGE_KEY = 'mochi_web_settings_v1';
 

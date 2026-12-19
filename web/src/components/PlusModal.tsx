@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { cozyAudio } from '../audio';
 import { bridge } from '../bridge';
+import { speakViaGateway, stopGatewayTts } from '../gateway';
 import type { OutfitId } from '../types';
 import { getMochiSprite, mediaUrl } from '../utils';
 import { MochiAccessoryLayer } from './MochiAccessoryLayer';
@@ -58,14 +59,7 @@ export const PlusModal: React.FC<PlusModalProps> = ({
     if (!open) {
       setActivePreview(null);
       setVoicePlaying(false);
-      if (bridge.isNative()) bridge.stopNativeTts();
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        try {
-          window.speechSynthesis.cancel();
-        } catch {
-          // ignore
-        }
-      }
+      stopGatewayTts();
     }
   }, [open]);
 
@@ -87,35 +81,15 @@ export const PlusModal: React.FC<PlusModalProps> = ({
   };
 
   const handlePreviewVoice = () => {
-    cozyAudio.playChime('warm');
     bridge.hapticTick('soft');
     setActivePreview('voice');
     const sampleLine = `今天也辛苦啦，不管多晚回来，${petName}都在这儿留着暖灯等你哦～`;
     setHeroBubble('「想听我的声音时，随时打给我呀～」');
     setVoicePlaying(true);
-
-    if (bridge.isNative() && bridge.speakNativeTts(sampleLine, 1.12, 0.96)) {
-      window.setTimeout(() => setVoicePlaying(false), 4500);
-      return;
-    }
-
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(sampleLine);
-        u.lang = 'zh-CN';
-        u.pitch = 1.14;
-        u.rate = 0.96;
-        u.onend = () => setVoicePlaying(false);
-        u.onerror = () => setVoicePlaying(false);
-        window.speechSynthesis.speak(u);
-        window.setTimeout(() => setVoicePlaying(false), 4800);
-        return;
-      } catch {
-        // fallback timer below
-      }
-    }
-    window.setTimeout(() => setVoicePlaying(false), 3600);
+    void speakViaGateway(sampleLine, {
+      onEnd: () => setVoicePlaying(false),
+      onError: () => setVoicePlaying(false),
+    });
   };
 
   const handlePreviewWardrobe = () => {

@@ -241,6 +241,10 @@ export interface SettingsDto {
   quietEndHour: number;
   proactiveThreshold: number;
   proactiveCooldownMin: number;
+  gatewayUrl?: string;
+  ttsProvider?: string;
+  ttsVoice?: string;
+  asrProvider?: string;
 }
 
 export interface ProactiveStatusDto {

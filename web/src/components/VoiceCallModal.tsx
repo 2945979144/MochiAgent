@@ -11,6 +11,16 @@ import {
 } from 'lucide-react';
 import { cozyAudio } from '../audio';
 import { bridge, subscribeEvents } from '../bridge';
+import {
+  loadVoiceGatewayPrefs,
+  saveVoiceGatewayPrefs,
+  speakViaGateway,
+  startGatewayAsrSession,
+  stopGatewayTts,
+  type ActiveAsrRecorder,
+  type VoiceGatewayPrefs,
+} from '../gateway';
+import { CURATED_FREE_VOICES } from './VoiceModelLabCard';
 import type {
   AgentStatusEvent,
   AppSnapshotDto,
@@ -121,6 +131,8 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
   const [micHint, setMicHint] = useState<string | null>(null);
   const [keyboardOpen, setKeyboardOpen] = useState(false);
   const [keyboardDraft, setKeyboardDraft] = useState('');
+  const [voicePrefs, setVoicePrefs] = useState<VoiceGatewayPrefs>(() => loadVoiceGatewayPrefs());
+  const gatewayAsrRef = useRef<ActiveAsrRecorder | null>(null);
 
   // 150ms cross-fade sprite transition state
   const [prevSprite, setPrevSprite] = useState<string | null>(null);
@@ -179,20 +191,15 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       window.clearTimeout(speakFallbackTimerRef.current);
       speakFallbackTimerRef.current = null;
     }
-    if (bridge.isNative()) {
-      bridge.stopNativeTts();
-    }
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.cancel();
-      } catch {
-        // Ignore
-      }
-    }
+    stopGatewayTts();
     setIsSpeaking(false);
   }, []);
 
   const stopRecognition = useCallback(() => {
+    if (gatewayAsrRef.current) {
+      gatewayAsrRef.current.cancel();
+      gatewayAsrRef.current = null;
+    }
     if (bridge.isNative()) {
       bridge.stopNativeVoiceListening();
     }
@@ -240,16 +247,9 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
     }
 
     setElapsedSeconds(0);
+    setVoicePrefs(loadVoiceGatewayPrefs());
     baselineAssistantIdRef.current = latestAssistant?.id ?? null;
     lastSpokenAssistantIdRef.current = latestAssistant?.id ?? null;
-
-    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-      try {
-        window.speechSynthesis.getVoices();
-      } catch {
-        // Ignore
-      }
-    }
 
     const timer = window.setInterval(() => {
       setElapsedSeconds((prev) => prev + 1);
@@ -330,65 +330,15 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       .trim();
 
     if (!cleanSpeech) return;
-    const tuning = getPersonaVoiceTuning(persona.presetKey);
-
-    if (bridge.isNative()) {
-      const started = bridge.speakNativeTts(cleanSpeech, tuning.pitch, tuning.rate);
-      if (started) {
-        setIsSpeaking(true);
-        const estimatedMs = Math.min(15000, Math.max(2200, cleanSpeech.length * 235));
-        speakFallbackTimerRef.current = window.setTimeout(() => {
-          setIsSpeaking(false);
-          speakFallbackTimerRef.current = null;
-        }, estimatedMs);
-        return;
-      }
-    }
-
-    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
-
-    try {
-      const utterance = new SpeechSynthesisUtterance(cleanSpeech);
-      utterance.lang = 'zh-CN';
-      utterance.pitch = tuning.pitch;
-      utterance.rate = tuning.rate;
-      utterance.volume = 0.96;
-
-      const voices = window.speechSynthesis.getVoices();
-      const zhVoice =
-        voices.find((v) => v.lang.toLowerCase() === 'zh-cn' && !v.localService) ??
-        voices.find((v) => v.lang.toLowerCase().startsWith('zh')) ??
-        null;
-      if (zhVoice) utterance.voice = zhVoice;
-
-      setIsSpeaking(true);
-      const estimatedMs = Math.min(15000, Math.max(2200, cleanSpeech.length * 235));
-      speakFallbackTimerRef.current = window.setTimeout(() => {
-        setIsSpeaking(false);
-        speakFallbackTimerRef.current = null;
-      }, estimatedMs);
-
-      utterance.onstart = () => setIsSpeaking(true);
-      utterance.onend = () => {
-        if (speakFallbackTimerRef.current !== null) {
-          window.clearTimeout(speakFallbackTimerRef.current);
-          speakFallbackTimerRef.current = null;
-        }
-        setIsSpeaking(false);
-      };
-      utterance.onerror = () => {
-        if (speakFallbackTimerRef.current !== null) {
-          window.clearTimeout(speakFallbackTimerRef.current);
-          speakFallbackTimerRef.current = null;
-        }
-        setIsSpeaking(false);
-      };
-
-      window.speechSynthesis.speak(utterance);
-    } catch {
-      setIsSpeaking(false);
-    }
-  }, [open, latestAssistant, ttsEnabled, persona.presetKey, stopSpeechSynthesis]);
+    setIsSpeaking(true);
+    void speakViaGateway(cleanSpeech, {
+      provider: voicePrefs.ttsProvider,
+      voice: voicePrefs.ttsVoice,
+      onStart: () => setIsSpeaking(true),
+      onEnd: () => setIsSpeaking(false),
+      onError: () => setIsSpeaking(false),
+    });
+  }, [open, latestAssistant, ttsEnabled, voicePrefs.ttsProvider, voicePrefs.ttsVoice, stopSpeechSynthesis]);
 
   const handleToggleMic = useCallback(() => {
     cozyAudio.playTap();
@@ -397,6 +347,12 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
     setMicHint(null);
 
     if (isListening) {
+      if (gatewayAsrRef.current) {
+        const rec = gatewayAsrRef.current;
+        gatewayAsrRef.current = null;
+        rec.stopAndTranscribe();
+        return;
+      }
       const pending = liveTranscriptRef.current.trim();
       sentUtteranceRef.current = true;
       stopRecognition();
@@ -406,76 +362,51 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       return;
     }
 
-    if (bridge.isNative() && bridge.isNativeVoiceAvailable()) {
-      liveTranscriptRef.current = '';
-      setLiveTranscript('');
-      sentUtteranceRef.current = false;
-      setIsListening(true);
-      bridge.startNativeVoiceListening();
-      return;
-    }
-
-    const Ctor = getSpeechRecognitionCtor();
-    if (!Ctor) {
-      setKeyboardOpen(true);
-      setMicHint('当前环境未接通麦克风，已为你展开轻语输入框～');
-      window.setTimeout(() => inputRef.current?.focus(), 60);
-      return;
-    }
-
-    try {
-      const rec = new Ctor();
-      rec.lang = 'zh-CN';
-      rec.continuous = false;
-      rec.interimResults = true;
-      rec.maxAlternatives = 1;
-
-      liveTranscriptRef.current = '';
-      setLiveTranscript('');
-      sentUtteranceRef.current = false;
-
-      rec.onstart = () => setIsListening(true);
-      rec.onresult = (ev: SpeechRecognitionEventLike) => {
-        let combined = '';
-        for (let i = 0; i < ev.results.length; i++) {
-          combined += ev.results[i]?.[0]?.transcript ?? '';
-        }
-        const cleaned = combined.trim();
-        liveTranscriptRef.current = cleaned;
-        setLiveTranscript(cleaned);
-      };
-      rec.onerror = (ev: SpeechRecognitionErrorEventLike) => {
-        setIsListening(false);
-        recognitionRef.current = null;
-        if (ev.error === 'aborted') return;
-        if (ev.error === 'no-speech') {
-          setMicHint('没听清呢，可以再点一下麦克风或点下方轻语胶囊～');
-          return;
-        }
-        setKeyboardOpen(true);
-        setMicHint('麦克风暂未开启，可直接点击轻语胶囊或打字和她说话～');
-        window.setTimeout(() => inputRef.current?.focus(), 60);
-      };
-      rec.onend = () => {
-        setIsListening(false);
-        recognitionRef.current = null;
-        const finalTranscript = liveTranscriptRef.current.trim();
-        if (!sentUtteranceRef.current && finalTranscript) {
+    // Primary path: Mochi Model Gateway Neural ASR (SenseVoiceSmall / Paraformer-zh, zero system beep!)
+    void (async () => {
+      const session = await startGatewayAsrSession({
+        provider: voicePrefs.asrProvider,
+        onListening: () => {
+          liveTranscriptRef.current = '';
+          setLiveTranscript('正在听你说（说完停顿一下或再点麦克风）…');
+          sentUtteranceRef.current = false;
+          setIsListening(true);
+        },
+        onTranscribing: () => {
+          setLiveTranscript('正在识别你的声音…');
+        },
+        onResult: (res) => {
+          gatewayAsrRef.current = null;
+          setIsListening(false);
           sentUtteranceRef.current = true;
-          dispatchVoiceText(finalTranscript);
-        }
-      };
-
-      recognitionRef.current = rec;
-      rec.start();
-      setIsListening(true);
-    } catch {
-      setIsListening(false);
-      setKeyboardOpen(true);
-      setMicHint('麦克风权限未开启，已切换为轻语输入～');
-      window.setTimeout(() => inputRef.current?.focus(), 60);
-    }
-  }, [dispatchVoiceText, isListening, stopRecognition, stopSpeechSynthesis]);
+          dispatchVoiceText(res.text);
+        },
+        onError: (code, hint) => {
+          gatewayAsrRef.current = null;
+          setIsListening(false);
+          if (code === 'no-speech') {
+            setLiveTranscript('');
+            setMicHint(hint);
+            return;
+          }
+          // Fallback to Native Android ASR if Gateway is unreachable
+          if (code === 'gateway_offline' && bridge.isNative() && bridge.isNativeVoiceAvailable()) {
+            liveTranscriptRef.current = '';
+            setLiveTranscript('');
+            sentUtteranceRef.current = false;
+            setIsListening(true);
+            bridge.startNativeVoiceListening();
+            return;
+          }
+          setLiveTranscript('');
+          setKeyboardOpen(true);
+          setMicHint(`${hint}，可直接点下方轻语或打字告诉她～`);
+          window.setTimeout(() => inputRef.current?.focus(), 60);
+        },
+      });
+      gatewayAsrRef.current = session;
+    })();
+  }, [dispatchVoiceText, isListening, stopRecognition, stopSpeechSynthesis, voicePrefs.asrProvider]);
 
   const handleToggleTts = () => {
     cozyAudio.playTap();
@@ -581,7 +512,38 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => {
+              cozyAudio.playTap();
+              const curIdx = CURATED_FREE_VOICES.findIndex(
+                (v) => v.provider === voicePrefs.ttsProvider && v.voice === voicePrefs.ttsVoice,
+              );
+              const nextV = CURATED_FREE_VOICES[(curIdx + 1) % CURATED_FREE_VOICES.length];
+              const nextPrefs = saveVoiceGatewayPrefs({
+                ttsProvider: nextV.provider,
+                ttsVoice: nextV.voice,
+              });
+              setVoicePrefs(nextPrefs);
+              setIsSpeaking(true);
+              void speakViaGateway(`换好声音啦，现在是${nextV.title.split('·')[0].trim()}哦～`, {
+                provider: nextV.provider,
+                voice: nextV.voice,
+                onEnd: () => setIsSpeaking(false),
+                onError: () => setIsSpeaking(false),
+              });
+            }}
+            title="点此切换试听不同免费声线"
+            className="inline-flex h-9 items-center gap-1 rounded-full border border-white/85 bg-[#FFF8F0]/90 px-2.5 text-[11.5px] font-semibold text-[#5D3C2E] shadow-sm backdrop-blur-xl transition active:scale-95"
+          >
+            <span>
+              {CURATED_FREE_VOICES.find(
+                (v) => v.provider === voicePrefs.ttsProvider && v.voice === voicePrefs.ttsVoice,
+              )?.title.split('·')[0]?.trim() ?? '软糯团子'}
+            </span>
+          </button>
+
           <button
             type="button"
             onClick={handleToggleTts}
