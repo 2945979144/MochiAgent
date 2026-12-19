@@ -1,3 +1,5 @@
+@import url('https://cdn.jsdelivr.net/npm/lxgw-wenkai-screen-webfont@1.7.0/style.css');
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -593,8 +595,103 @@
 .cream-paper {
   background-color: #FFF8F0;
   background-image:
-    radial-gradient(rgba(196, 145, 96, 0.07) 1px, transparent 0),
-    radial-gradient(rgba(123, 84, 67, 0.04) 1px, transparent 0);
+    radial-gradient(rgba(196, 145, 96, 0.08) 1px, transparent 0),
+    radial-gradient(rgba(123, 84, 67, 0.045) 1px, transparent 0);
   background-size: 20px 20px;
   background-position: 0 0, 10px 10px;
+}
+
+/* Soft notebook lined journal surface */
+.journal-lined-paper {
+  background-color: #FFFBF5;
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0px,
+    transparent 29px,
+    rgba(214, 178, 142, 0.24) 29px,
+    rgba(214, 178, 142, 0.24) 30px
+  );
+}
+
+/* Washi tape decorative strip */
+.washi-tape {
+  background: repeating-linear-gradient(
+    -45deg,
+    rgba(246, 169, 75, 0.34),
+    rgba(246, 169, 75, 0.34) 6px,
+    rgba(255, 232, 200, 0.52) 6px,
+    rgba(255, 232, 200, 0.52) 12px
+  );
+  box-shadow: 0 1px 3px rgba(62, 38, 28, 0.08);
+}
+
+.washi-tape-pink {
+  background: repeating-linear-gradient(
+    45deg,
+    rgba(251, 146, 168, 0.34),
+    rgba(251, 146, 168, 0.34) 6px,
+    rgba(255, 234, 240, 0.56) 6px,
+    rgba(255, 234, 240, 0.56) 12px
+  );
+  box-shadow: 0 1px 3px rgba(62, 38, 28, 0.08);
+}
+
+@keyframes dress-twirl {
+  0% {
+    transform: perspective(700px) rotateY(0deg) scale(0.95);
+  }
+  38% {
+    transform: perspective(700px) rotateY(180deg) translateY(-10px) scale(1.04);
+  }
+  75% {
+    transform: perspective(700px) rotateY(360deg) translateY(2px) scale(0.99);
+  }
+  100% {
+    transform: perspective(700px) rotateY(360deg) translateY(0) scale(1);
+  }
+}
+
+@keyframes food-fly {
+  0% {
+    transform: translate3d(var(--fx-start, 0px), var(--fy-start, 180px), 0) scale(0.85) rotate(-10deg);
+    opacity: 1;
+  }
+  55% {
+    transform: translate3d(calc(var(--fx-start, 0px) * 0.35), calc(var(--fy-start, 180px) * 0.25 - 26px), 0) scale(1.18) rotate(8deg);
+    opacity: 1;
+  }
+  100% {
+    transform: translate3d(0px, 0px, 0) scale(0.55) rotate(18deg);
+    opacity: 0.15;
+  }
+}
+
+@keyframes mouth-reward-float {
+  0% {
+    transform: translate3d(0, 6px, 0) scale(0.8);
+    opacity: 0;
+  }
+  20% {
+    transform: translate3d(6px, -6px, 0) scale(1.06);
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate3d(14px, -46px, 0) scale(0.96);
+    opacity: 0;
+  }
+}
+
+.animate-dress-twirl {
+  animation: dress-twirl 0.62s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-food-fly {
+  animation: food-fly 0.44s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-mouth-reward {
+  animation: mouth-reward-float 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

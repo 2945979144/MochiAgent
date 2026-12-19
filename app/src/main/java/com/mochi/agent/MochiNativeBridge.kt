@@ -230,4 +230,36 @@ class MochiNativeBridge(
             activity.moveTaskToBack(true)
         }
     }
+
+    @JavascriptInterface
+    fun isVoiceRecognitionAvailable(): Boolean = activity.isNativeVoiceRecognitionAvailable()
+
+    @JavascriptInterface
+    fun startVoiceListening(): String {
+        activity.startNativeVoiceListening()
+        return JSONObject().put("ok", true).toString()
+    }
+
+    @JavascriptInterface
+    fun stopVoiceListening(): String {
+        activity.stopNativeVoiceListening()
+        return JSONObject().put("ok", true).toString()
+    }
+
+    @JavascriptInterface
+    fun speakTts(text: String, pitch: Float, rate: Float): String {
+        val ok = activity.speakNativeTts(text, pitch, rate)
+        return JSONObject().put("ok", ok).toString()
+    }
+
+    @JavascriptInterface
+    fun stopTts(): String {
+        activity.stopNativeTts()
+        return JSONObject().put("ok", true).toString()
+    }
+
+    @JavascriptInterface
+    fun vibrateTick(kind: String) {
+        activity.performGentleHaptic(kind)
+    }
 }

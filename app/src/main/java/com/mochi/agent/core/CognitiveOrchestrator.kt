@@ -441,7 +441,7 @@ class CognitiveOrchestrator(
                 source = "proactive",
                 mood = if (persona.presetKey == "tsundere") "sassy" else "idle",
                 badges = listOf(ToolBadgeDto("proactive_engine", "主动关心", "score=${eval.score} · ${eval.deliveryMode}")),
-                quickReplies = listOf("嗯嗯，正想跟你说呢", "等忙完这阵就去", "好滴，谢谢你记着"),
+                quickReplies = listOf("正想跟你说呢", "忙完这阵就去", "谢谢你记着呀"),
                 createdAt = System.currentTimeMillis()
             )
             repo.addMessage(msg)

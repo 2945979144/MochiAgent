@@ -696,15 +696,12 @@ class PetOverlayService : Service() {
     private fun resolveSpriteAssetName(): String {
         if (isPeeking()) return "mochi_peek_right.png"
         val effectiveMood = if (isThinking) "thinking" else currentMood
-        if (effectiveMood == "idle") {
-            return when (currentOutfit) {
-                "berry_pink" -> "mochi_outfit_berry.png"
-                "lavender_night" -> "mochi_outfit_lavender.png"
-                else -> "mochi_idle.png"
-            }
-        }
         val safeMood = if (effectiveMood in VALID_MOODS) effectiveMood else "idle"
-        return "mochi_$safeMood.png"
+        return when (currentOutfit) {
+            "berry_pink" -> if (safeMood == "idle") "mochi_outfit_berry.png" else "mochi_berry_$safeMood.png"
+            "lavender_night" -> if (safeMood == "idle") "mochi_outfit_lavender.png" else "mochi_lavender_$safeMood.png"
+            else -> "mochi_$safeMood.png"
+        }
     }
 
     private fun loadSpriteBitmap(assetName: String): Bitmap? {

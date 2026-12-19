@@ -319,7 +319,7 @@ class ScriptedDemoProvider : LlmProvider {
                         .put("arousal_delta", 0.24)
                         .put("affinity_delta", 0.5)
                         .put("reason", "被调侃称呼，触发俏皮反击")))
-                    calls.add(call("suggest_quick_replies", JSONObject().put("options", JSONArray(listOf("错了错了，请你吃松饼", "哼，我就爱逗你", "好吧快去睡觉")))))
+                    calls.add(call("suggest_quick_replies", JSONObject().put("options", JSONArray(listOf("请你吃松饼", "我就爱逗你", "摸摸头")))))
                     reasoning.append("识别到俏皮调侃，结合人设 [$preset] 切换 sassy 表情并生成对应反差语气。")
                 }
 
@@ -331,7 +331,7 @@ class ScriptedDemoProvider : LlmProvider {
                         .put("valence", 0.2)
                         .put("tags", JSONArray(listOf("咖啡", "饮品偏好", "燕麦拿铁")))))
                     calls.add(call("set_mood_and_expression", JSONObject().put("mood", "thinking").put("valence_delta", 0.08).put("arousal_delta", 0.05).put("affinity_delta", 1.0).put("reason", "检测到饮品偏好变更并更新记忆")))
-                    calls.add(call("suggest_quick_replies", JSONObject().put("options", JSONArray(listOf("那你现在记得我喝什么吗", "顺便帮我记个周末约定")))))
+                    calls.add(call("suggest_quick_replies", JSONObject().put("options", JSONArray(listOf("记得我喝啥吗", "你也太细心了", "摸摸头")))))
                     reasoning.append("检测到语义偏好变更，调用 save_memory 触发 topicKey=drink_preference 冲突消解与 supersede。")
                 }
 
@@ -400,7 +400,7 @@ class ScriptedDemoProvider : LlmProvider {
                 listOf("好累", "疲惫", "烦", "崩溃", "难过", "失眠", "睡不着", "加班").any { it in text } -> {
                     calls.add(call("track_open_loop", JSONObject().put("category", "vent").put("summary", text.take(48)).put("urgency", 0.72).put("due_in_minutes", 120)))
                     calls.add(call("set_mood_and_expression", JSONObject().put("mood", "sleepy").put("valence_delta", -0.10).put("arousal_delta", -0.16).put("affinity_delta", 1.2).put("reason", "共情对方的疲惫，放柔语气")))
-                    calls.add(call("suggest_quick_replies", JSONObject().put("options", JSONArray(listOf("换雨夜陪我看剧25分钟", "抱抱我吧", "只是想吐槽一下")))))
+                    calls.add(call("suggest_quick_replies", JSONObject().put("options", JSONArray(listOf("抱抱我吧", "陪我待会儿", "想吐槽一下")))))
                     reasoning.append("检测到低落/疲惫情绪，先共情安抚并写入 vent 类型 open_loop 以便后续跟进。")
                 }
 
@@ -485,18 +485,18 @@ class ScriptedDemoProvider : LlmProvider {
             }
 
             listOf("小傻子", "笨蛋", "傻瓜", "蠢").any { it in text } -> when (preset) {
-                "tsundere" -> if (compact) "小傻子就小傻子，鱼脑子认了。\n· 你连骂人都没长进\n· 这嘴皮子，欠收拾\n去睡吧，别跟我耗。"
-                else "小傻子就小傻子，鱼脑子认了。你连骂人都没长进，这嘴皮子真是欠收拾——行啦，赶紧歇会儿，别跟我耗。"
-                "genki" -> "喂！说谁小傻子呢，我可是连你上周喝什么咖啡都记着的天才麻薯！罚你待会儿请我吃松饼！"
-                else -> "唔……突然喊人家小傻子，我才不傻呢，只是在你面前比较迷糊嘛。"
+                "tsundere" -> if (compact) "小傻子就小傻子，鱼脑子认了。去睡吧，别跟我耗。"
+                else "哈？你连骂人都只会这一句呀。看你今天这么忙，勉强不计较啦，哼。"
+                "genki" -> "喂！说谁小傻子呢！罚你待会儿请我吃蜂蜜松饼～"
+                else -> "唔……突然喊人家小傻子。我才不傻呢，只是在你面前有点迷糊嘛。"
             }
 
             listOf("戒掉", "改喝", "只喝", "燕麦拿铁", "不喝美式").any { it in text } -> {
                 val superseded = toolResults.any { it.second.contains("superseded") }
-                val note = if (superseded) "把之前那条“冰美式”悄悄划掉更新啦，" else "已经认真记进手账啦，"
+                val note = if (superseded) "把之前的冰美式划掉啦。" else "认真记进手账本啦。"
                 when (preset) {
-                    "tsundere" -> "哦，终于肯戒美式了？$note 以后只给你记无糖燕麦拿铁，别过两天又反悔。"
-                    else -> "收到！$note 以后就知道${nick}改喝无糖燕麦拿铁啦，这样对胃也温柔一点～"
+                    "tsundere" -> "终于肯戒美式了？${note}以后只给你记无糖燕麦拿铁哦。"
+                    else -> "收到！${note}以后都知道${nick}改喝无糖燕麦拿铁啦，对胃更温柔～"
                 }
             }
 
@@ -504,46 +504,46 @@ class ScriptedDemoProvider : LlmProvider {
                 val recalled = toolResults.firstOrNull { it.first == "recall_memories" }?.second ?: ""
                 val hasOat = recalled.contains("燕麦拿铁")
                 when {
-                    hasOat && preset == "tsundere" -> "当然记得，你刚换的口味——无糖燕麦拿铁，以前那杯冰美式我已经帮你划掉了。"
-                    hasOat -> "当然记得呀！${nick}最近戒掉冰美式啦，现在只喝无糖燕麦拿铁，我都把旧记录更新好咯～"
-                    preset == "tsundere" -> "冰美式呗，下午写代码续命标配。怎么，换口味了就直说。"
-                    else -> "记得呀，你平时下午写代码最爱喝冰美式提神～要是最近换口味了也可以随时告诉我哦。"
+                    hasOat && preset == "tsundere" -> "当然记得！你刚换了无糖燕麦拿铁，以前的冰美式早划掉啦。"
+                    hasOat -> "当然记得呀！${nick}现在只喝无糖燕麦拿铁，旧记录我都更新好咯～"
+                    preset == "tsundere" -> "冰美式呗，你下午续命的标配。换口味了就直说哦。"
+                    else -> "记得呀，你平时爱喝冰美式提神～换口味了随时告诉我哦。"
                 }
             }
 
             listOf("看剧", "追剧", "专注", "打游戏", "哄睡").any { it in text } -> {
                 val hasRain = text.contains("雨夜") || text.contains("下雨")
-                val sceneStr = if (hasRain) "已经帮你拉上雨夜暖灯，" else ""
+                val sceneStr = if (hasRain) "雨夜暖灯点亮啦。" else ""
                 when (preset) {
-                    "tsundere" -> "${sceneStr}倒计时也开好了。乖乖歇着吧，期间不许偷偷回工作消息。"
-                    else -> if (compact) "${sceneStr}陪伴计时已开启啦，这会儿我就在旁边安静陪你～"
-                    else "辛苦啦${nick}！${sceneStr}陪伴计时已经帮你开好咯，现在把烦心事暂时扔到窗外，我窝在这里陪你一起。"
+                    "tsundere" -> "${sceneStr}倒计时开好咯。乖乖歇着，不许偷看工作消息。"
+                    else -> if (compact) "${sceneStr}陪伴计时已开启，我就在旁边陪你～"
+                    else "辛苦啦${nick}！${sceneStr}倒计时已经开好咯，我窝在旁边安静陪着你～"
                 }
             }
 
             listOf("面试", "舒芙蕾", "周末", "约定").any { it in text } -> when (preset) {
-                "tsundere" -> "行，全记进小本本了。明天面试不许掉链子，等顺顺利利面完，再去吃你的草莓舒芙蕾。"
-                else -> "好呀！我都悄悄记进主动关心和手账本里啦～明天面试一定顺顺利利，到点我还会探头给你加油，等周末一起去吃舒芙蕾！"
+                "tsundere" -> "全记进小本本啦。明天面试加油，面完周末去吃草莓舒芙蕾！"
+                else -> "好呀，我都记进手账里啦～明天面试加油，考完周末一起吃草莓舒芙蕾！"
             }
 
             listOf("通过了", "搞定了", "解决了", "睡好了").any { it in text } -> when (preset) {
-                "tsundere" -> "哼，那不是理所当然的嘛！不过……干得还算漂亮，已帮你把这条划掉啦。"
-                else -> "太好啦！！替${nick}松了一大口气，我这就把这条待办打上闪亮的小勾勾～今天必须奖励自己！"
+                "tsundere" -> "哼，那不是理所当然嘛！已经帮你把这件小事划掉啦。"
+                else -> "太棒啦！替${nick}松了一口气～这就打上小勾勾，今天要奖励自己哦！"
             }
 
             listOf("好累", "疲惫", "烦", "崩溃", "失眠", "睡不着", "加班").any { it in text } -> when (preset) {
-                "tsundere" -> "笨蛋，又硬扛到现在？先停下来喝口温水，剩下的事别自己闷着，说给我听听。"
-                else -> if (compact) "抱抱${nick}，今天真的辛苦了，我在桌角一直陪着你呢。"
-                else "抱抱${nick}，听起来今天真的消耗了好多电量。先别急着想明天了，要不要我把房间换成雨夜暖灯，陪你放空一会儿？"
+                "tsundere" -> "笨蛋，又硬扛到现在？先喝口温水，剩下的慢慢说给我听。"
+                else -> if (compact) "抱抱${nick}，今天辛苦了，我一直陪着你呢。"
+                else "抱抱${nick}，今天消耗了好多电量吧。先别想明天的事啦，靠着我歇会儿～"
             }
 
             listOf("雨夜", "樱花", "星空", "夕阳").any { it in text } ->
                 "好呀，小屋已经换好新氛围啦～这样看着是不是舒服多了？"
 
             else -> when (preset) {
-                "tsundere" -> "听见啦，${nick}。说完了的话，顺便告诉我你今天有没有好好吃饭？"
-                "genki" -> "嗯嗯听着呢！${nick}接着说，感觉今天又有什么好玩的小事要存进手账啦！"
-                else -> "嗯嗯，${nick}说的我都有认真听着呢～${if (compact) "我就在这儿陪你。" else "不管大事小事，随时都可以跑回来和我念叨呀。"}"
+                "tsundere" -> "听见啦，${nick}。说完了顺便汇报下，今天好好吃饭没？"
+                "genki" -> "嗯嗯听着呢！${nick}接着说，我都准备记进手账啦～"
+                else -> "嗯嗯，${nick}说的我都认真听着呢～随时都可以跑来跟我念叨呀。"
             }
         }
     }

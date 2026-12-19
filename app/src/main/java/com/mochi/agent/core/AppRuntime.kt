@@ -203,7 +203,6 @@ class AppRuntime private constructor(val appContext: Context) {
                 val updated = repo.getRoom().copy(theme = meta.id, statusPill = meta.statusPill)
                 repo.saveRoom(updated)
                 AgentEventBus.emit("room_updated", mapOf("room" to updated))
-                AgentEventBus.toast("已切换小屋氛围：${meta.name}", "success")
             }
             "outfit" -> {
                 val outfit = obj.optString("outfit", "classic_cream")
@@ -211,7 +210,6 @@ class AppRuntime private constructor(val appContext: Context) {
                 val updated = repo.getRoom().copy(outfit = meta.id)
                 repo.saveRoom(updated)
                 AgentEventBus.emit("room_updated", mapOf("room" to updated))
-                AgentEventBus.toast("已换上：${meta.name}", "success")
             }
             "resume_loop" -> {
                 val loopId = obj.optString("loopId", "")
@@ -232,6 +230,14 @@ class AppRuntime private constructor(val appContext: Context) {
             "delete_memory" -> {
                 repo.deleteMemory(obj.optString("memoryId", ""))
                 AgentEventBus.emit("memory_updated", mapOf("memories" to repo.getAllPublicMemories(), "openLoops" to repo.getOpenLoops()))
+            }
+            "edit_memory" -> {
+                val memId = obj.optString("memoryId", "")
+                val content = obj.optString("content", "").trim()
+                if (memId.isNotEmpty() && content.isNotEmpty()) {
+                    repo.updateMemoryContent(memId, content)
+                    AgentEventBus.emit("memory_updated", mapOf("memories" to repo.getAllPublicMemories(), "openLoops" to repo.getOpenLoops()))
+                }
             }
             "add_memory" -> {
                 val mType = obj.optString("memoryType", "").ifBlank { obj.optString("memType", "episodic") }

@@ -207,11 +207,11 @@ export const WEB_OPENAI_TOOLS = [
     type: 'function',
     function: {
       name: 'suggest_quick_replies',
-      description: '为用户提供 2-3 个自然简短的快捷回复选项。',
+      description: '为用户提供 2-3 个自然口语化、不超过 8 字的快捷回复反应（如“抱抱”“你在干嘛呀”“才没有”）。',
       parameters: {
         type: 'object',
         properties: {
-          options: { type: 'array', items: { type: 'string' } },
+          options: { type: 'array', items: { type: 'string', description: '不超过8字的口语化简短回应' } },
         },
         required: ['options'],
       },

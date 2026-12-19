@@ -5,7 +5,7 @@ export function mediaUrl(filename: string): string {
   return `./media/${clean}`;
 }
 
-const OUTFIT_MOOD_ASSETS_READY = false;
+const OUTFIT_MOOD_ASSETS_READY = true;
 
 export function getMochiSprite(mood: Mood, outfit: OutfitId): string {
   const validMoods: Mood[] = ['happy', 'shy', 'thinking', 'sassy', 'sleepy'];
@@ -165,6 +165,179 @@ export function getDefaultThemeByHour(hour = new Date().getHours()): {
     return { theme: 'sunset', statusPill: '窗边等晚霞' };
   }
   return { theme: 'starry', statusPill: '守着小台灯等你' };
+}
+
+/**
+ * Splits an assistant message into 1–3 natural short chat bubbles (each <= 30 chars).
+ */
+export function splitIntoChatBubbles(raw: string): string[] {
+  const cleaned = raw.replace(/\r\n/g, '\n').trim();
+  if (!cleaned) return [];
+
+  // Split along sentence-ending punctuation while keeping punctuation attached
+  const sentenceTokens =
+    cleaned
+      .match(/[^。！？!?～~\n]+[。！？!?～~]*/g)
+      ?.map((s) => s.trim())
+      .filter(Boolean) ?? [cleaned];
+
+  // Break any >30-char sentence along commas/pauses into <=30-char pieces
+  const atomicPieces: string[] = [];
+  for (const sent of sentenceTokens) {
+    if (Array.from(sent).length <= 30) {
+      atomicPieces.push(sent);
+      continue;
+    }
+    const subClauses = sent
+      .match(/[^，,、；;——]+[，,、；;——]*/g)
+      ?.map((c) => c.trim())
+      .filter(Boolean) ?? [sent];
+
+    let buf = '';
+    for (const clause of subClauses) {
+      const candidate = buf ? `${buf}${clause}` : clause;
+      if (Array.from(candidate).length <= 28) {
+        buf = candidate;
+      } else {
+        if (buf) atomicPieces.push(buf.replace(/[，,、；;]$/, ''));
+        const chars = Array.from(clause);
+        if (chars.length <= 30) {
+          buf = clause;
+        } else {
+          for (let i = 0; i < chars.length; i += 28) {
+            atomicPieces.push(chars.slice(i, i + 28).join(''));
+          }
+          buf = '';
+        }
+      }
+    }
+    if (buf) atomicPieces.push(buf.replace(/[，,、；;]$/, ''));
+  }
+
+  if (atomicPieces.length <= 1) {
+    return atomicPieces;
+  }
+
+  // Pack into at most 3 bubbles, each <= 30 chars
+  const bubbles: string[] = [];
+  for (const piece of atomicPieces) {
+    if (bubbles.length === 0) {
+      bubbles.push(piece);
+      continue;
+    }
+    const last = bubbles[bubbles.length - 1];
+    const combinedLen = Array.from(last).length + Array.from(piece).length;
+    // Merge very tiny fragments (<10 chars) if total <= 26 and we already have >=2 bubbles ahead
+    if (Array.from(last).length < 9 && combinedLen <= 24 && atomicPieces.length > 2) {
+      bubbles[bubbles.length - 1] = `${last}${piece}`;
+    } else if (bubbles.length < 3) {
+      bubbles.push(piece);
+    } else {
+      // Already at 3 bubbles: append to 3rd bubble capped cleanly at 30 chars
+      const merged = `${bubbles[2]}${piece}`;
+      const mChars = Array.from(merged);
+      bubbles[2] = mChars.length <= 30 ? merged : `${mChars.slice(0, 29).join('')}…`;
+    }
+  }
+
+  return bubbles.map((b) => {
+    const chars = Array.from(b);
+    return chars.length <= 30 ? b : `${chars.slice(0, 29).join('')}…`;
+  });
+}
+
+/**
+ * Ensures 2-3 colloquial quick replies, each strictly <= 8 chars and never truncated.
+ */
+export function deriveShortQuickReplies(lastAssistantText: string, provided: string[] = []): string[] {
+  const validProvided = provided
+    .map((s) => s.trim())
+    .filter((s) => s.length >= 2 && Array.from(s).length <= 8 && !/[A-Za-z_]/.test(s));
+
+  if (validProvided.length >= 2) {
+    return validProvided.slice(0, 3);
+  }
+
+  const t = lastAssistantText || '';
+  if (/累|辛苦|歇|抱|睡|困/.test(t)) {
+    return ['抱抱我', '陪我待会儿', '有你真好'];
+  }
+  if (/傻|笨|哼|计较|嘴硬/.test(t)) {
+    return ['才没有呢', '请你吃松饼', '摸摸头'];
+  }
+  if (/吃|松饼|奶昔|曲奇|拿铁|咖啡|奶茶|舒芙蕾/.test(t)) {
+    return ['分你一口', '你也太懂我', '下次一起吃'];
+  }
+  if (/雨|灯|看剧|专注|计时/.test(t)) {
+    return ['好治愈呀', '你在旁边陪我', '摸摸头'];
+  }
+  return ['抱抱', '你在干嘛呀', '摸摸头'];
+}
+
+/**
+ * Rewrites raw memory facts into Mochi's warm first-person journal voice.
+ */
+export function toFirstPersonMemoryText(
+  content: string,
+  supersedesContent?: string | null,
+  userNickname?: string,
+): string {
+  const clean = content.trim().replace(/。$/, '');
+  const oldClean = supersedesContent?.trim().replace(/。$/, '') ?? '';
+
+  if (oldClean) {
+    const oldPhrase = oldClean
+      .replace(/^阿眠|^用户/, '')
+      .replace(/^平时|^以前|^点奶茶通常要/, (m) => (m.includes('奶茶') ? '喝奶茶总要' : ''));
+    const newPhrase = clean
+      .replace(/^阿眠|^用户/, '')
+      .replace(/^已|^现在/, '');
+    return `你以前${oldPhrase}，现在${newPhrase}啦，我帮你记着呢 🙈`;
+  }
+
+  // Already in warm first-person / second-person narrative
+  if (/^我们相遇的那天|^你说过|^你喜欢|^我记得|^你送了/.test(clean)) {
+    return clean;
+  }
+
+  let body = clean;
+  if (userNickname && body.startsWith(userNickname)) {
+    body = body.slice(userNickname.length).trim();
+  }
+  body = body.replace(/^阿眠|^用户提到：|^用户/, '').trim();
+
+  if (/冰美式/.test(body)) {
+    return '你说过早上不来一杯冰美式就醒不过来 ☕';
+  }
+  if (/无糖燕麦拿铁/.test(body)) {
+    return '你现在改喝无糖燕麦拿铁啦，少喝苦美式对胃更温柔 ☕';
+  }
+  if (/写代码/.test(body) && /雨/.test(body)) {
+    return '你喜欢在下雨天开着暖黄台灯，听着轻音乐忙手头的事 🌧';
+  }
+  if (/复古掌机/.test(body)) {
+    return '那天你送了我一台粉桃色复古掌机，我每天都擦得干干净净摆在小屋里 🎮';
+  }
+  if (/日剧|老歌/.test(body)) {
+    return '那天晚上我们边听雨边看日剧，一直聊到深夜都舍不得道晚安 ✨';
+  }
+  if (/^(喜欢|偏爱|习惯|最爱|讨厌|害怕)/.test(body)) {
+    return `我记得你${body}`;
+  }
+  return `你说过，${body}`;
+}
+
+export function toFirstPersonLoopText(content: string, category: string): string {
+  const clean = content.trim().replace(/。$/, '');
+  if (/^我记着|^一直惦记/.test(clean)) return clean;
+  if (category === 'promise') {
+    return `我一直记着我们的约定：${clean}`;
+  }
+  if (category === 'vent') {
+    const ventBody = clean.replace(/^吐槽/, '');
+    return `那天听你说「${ventBody}」，希望今天能顺心一点`;
+  }
+  return `我还在惦记着你说的：${clean}`;
 }
 
 export function getTimeGreeting(): string {

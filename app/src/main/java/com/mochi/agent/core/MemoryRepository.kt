@@ -427,6 +427,25 @@ class MemoryRepository(context: Context) {
         db.delete("memories_fts", "mem_id=?", arrayOf(id))
     }
 
+    fun updateMemoryContent(id: String, newContent: String): Boolean = synchronized(lock) {
+        val clean = newContent.trim()
+        if (clean.isEmpty()) return false
+        val existing = getMemoryById(id) ?: return false
+        val db = dbHelper.writableDatabase
+        val nowMs = System.currentTimeMillis()
+        val cv = ContentValues().apply {
+            put("content", clean)
+            put("last_accessed_at", nowMs)
+        }
+        db.update("memories", cv, "id=?", arrayOf(id))
+        db.delete("memories_fts", "mem_id=?", arrayOf(id))
+        db.insert("memories_fts", null, ContentValues().apply {
+            put("mem_id", id)
+            put("tokens", MemoryMath.toFtsDocument(clean, existing.tags, existing.topicKey))
+        })
+        true
+    }
+
     fun touchMemory(id: String, nowMs: Long = System.currentTimeMillis()) = synchronized(lock) {
         val db = dbHelper.writableDatabase
         db.execSQL(

@@ -4,7 +4,8 @@ import { cozyAudio } from './audio';
 import { bridge, subscribeEvents, type SimulationRequest } from './bridge';
 import { BrainInspector, type BrainTab } from './components/BrainInspector';
 import type { DemoScenarioId } from './components/brain/DemoScriptTab';
-import { ChatDrawer } from './components/ChatDrawer';
+import { ChatDrawer, type ChatVisualState } from './components/ChatDrawer';
+import { DressingRoomModal } from './components/DressingRoomModal';
 import { HubSheet, type HubTab } from './components/HubSheet';
 import { InteractSheet } from './components/InteractSheet';
 import { OnboardingOverlay } from './components/OnboardingOverlay';
@@ -16,6 +17,7 @@ import { SoulSyncOverlay, type SoulSyncState } from './components/SoulSyncOverla
 import { VoiceCallModal } from './components/VoiceCallModal';
 import {
   activateMochiPlus,
+  equipAccessory,
   grantHoneyDrops,
   isCheckedInToday,
   loadDemoEconomy,
@@ -79,7 +81,14 @@ export const App: React.FC = () => {
 
   // Sheets & Modals
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatVisualState, setChatVisualState] = useState<ChatVisualState>({
+    userTyping: false,
+    speaking: false,
+    overrideMood: null,
+  });
   const [interactOpen, setInteractOpen] = useState(false);
+  const [feedTrayOpen, setFeedTrayOpen] = useState(false);
+  const [dressOpen, setDressOpen] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
   const [hubTab, setHubTab] = useState<HubTab>('memory');
   const [brainOpen, setBrainOpen] = useState(false);
@@ -148,6 +157,8 @@ export const App: React.FC = () => {
   const openBrain = useCallback((tab: BrainTab = 'trace', traceId?: string | null, ragQuery?: string) => {
     setChatOpen(false);
     setInteractOpen(false);
+    setFeedTrayOpen(false);
+    setDressOpen(false);
     setHubOpen(false);
     setSettingsOpen(false);
     setBrainTab(tab);
@@ -159,6 +170,8 @@ export const App: React.FC = () => {
   const openHub = useCallback((tab: HubTab = 'memory') => {
     setChatOpen(false);
     setInteractOpen(false);
+    setFeedTrayOpen(false);
+    setDressOpen(false);
     setBrainOpen(false);
     setSettingsOpen(false);
     setHubTab(tab);
@@ -660,6 +673,15 @@ export const App: React.FC = () => {
           streamingText={streamingText}
           proactiveCountdown={proactiveCountdown}
           chatOpen={chatOpen}
+          chatVisualState={chatVisualState}
+          feedTrayOpen={feedTrayOpen}
+          onCloseFeedTray={() => setFeedTrayOpen(false)}
+          onBackToInteractFromFeed={() => {
+            setFeedTrayOpen(false);
+            setInteractOpen(true);
+          }}
+          equippedHeadwear={economy.equippedHeadwear}
+          equippedProp={economy.equippedProp}
           honeyDrops={economy.honeyDrops}
           isPlus={economy.isPlus}
           ambientPlaying={ambientPlaying}
@@ -672,16 +694,26 @@ export const App: React.FC = () => {
           onOpenVoice={() => {
             setChatOpen(false);
             setInteractOpen(false);
+            setFeedTrayOpen(false);
+            setDressOpen(false);
             setHubOpen(false);
             setVoiceOpen(true);
           }}
           onOpenPolaroid={() => {
             setInteractOpen(false);
+            setDressOpen(false);
             setPolaroidOpen(true);
           }}
           onOpenPlus={() => setPlusOpen(true)}
-          onOpenChat={() => setChatOpen(true)}
-          onOpenInteract={() => setInteractOpen(true)}
+          onOpenChat={() => {
+            setFeedTrayOpen(false);
+            setDressOpen(false);
+            setChatOpen(true);
+          }}
+          onOpenInteract={() => {
+            setFeedTrayOpen(false);
+            setInteractOpen(true);
+          }}
           onOpenHub={() => openHub('memory')}
           onOpenBrain={(traceId) => openBrain('trace', traceId ?? null)}
           onOpenSettings={() => {
@@ -703,7 +735,7 @@ export const App: React.FC = () => {
         {/* First-Time Meeting Ceremony (P0-1) */}
         <OnboardingOverlay visible={showOnboarding} onComplete={handleCompleteOnboarding} />
 
-        {/* Chat Drawer */}
+        {/* Co-Frame Chat Drawer (P1-1) */}
         <ChatDrawer
           open={chatOpen}
           snapshot={snapshot}
@@ -718,6 +750,7 @@ export const App: React.FC = () => {
           }}
           onOpenTrace={(traceId) => openBrain('trace', traceId)}
           onSwitchToOverlay={handleSwitchToOverlay}
+          onVisualStateChange={setChatVisualState}
         />
 
         {/* Interact Bottom Sheet */}
@@ -729,7 +762,7 @@ export const App: React.FC = () => {
           onUnlockItem={(kind, id) => {
             const res = unlockWithHoneyDrops(economy, kind, id);
             if (!res.ok) {
-              pushToast(`心意琥珀还差一点（需要 ${res.cost} 🍯），去每日签到领一点吧`, 'warn');
+              pushToast(`还差一点心意琥珀（需要 ${res.cost} 🍯），去签到领一点吧`, 'warn');
               setPlusOpen(true);
               return false;
             }
@@ -740,6 +773,8 @@ export const App: React.FC = () => {
             return true;
           }}
           onClose={() => setInteractOpen(false)}
+          onOpenFeedingTray={() => setFeedTrayOpen(true)}
+          onOpenDressingRoom={() => setDressOpen(true)}
           onOpenPolaroid={() => {
             setInteractOpen(false);
             setPolaroidOpen(true);
@@ -749,16 +784,38 @@ export const App: React.FC = () => {
             setEconomy((prev) => grantHoneyDrops(prev, 10));
           }}
           onTimerAction={handleTimerAction}
-          onFeed={(itemId) => {
-            bridge.interact({ type: 'feed', itemId });
-            setEconomy((prev) => grantHoneyDrops(prev, 5));
-          }}
           onGift={(itemId) => bridge.interact({ type: 'gift', itemId })}
-          onChangeOutfit={(outfit: OutfitId) => bridge.interact({ type: 'outfit', outfit })}
-          onChangeTheme={(theme: RoomTheme) => bridge.interact({ type: 'theme', theme })}
         />
 
-        {/* Hub / Scrapbook Sheet */}
+        {/* Full-Screen Dressing Room (P1-2) */}
+        <DressingRoomModal
+          open={dressOpen}
+          snapshot={snapshot}
+          economy={economy}
+          unlockedGifts={[...new Set([...unlockedGifts, ...snapshot.room.placedGifts])]}
+          onClose={() => setDressOpen(false)}
+          onChangeOutfit={(outfit: OutfitId) => bridge.interact({ type: 'outfit', outfit })}
+          onChangeTheme={(theme: RoomTheme) => bridge.interact({ type: 'theme', theme })}
+          onEquipAccessory={(slot, id) => {
+            setEconomy((prev) => equipAccessory(prev, slot, id));
+          }}
+          onUnlockItem={(kind, id) => {
+            const res = unlockWithHoneyDrops(economy, kind, id);
+            if (!res.ok) {
+              pushToast(`还差一点心意琥珀（需要 ${res.cost} 🍯），去签到领一点吧`, 'warn');
+              setPlusOpen(true);
+              return false;
+            }
+            setEconomy(res.next);
+            return true;
+          }}
+          onOpenPolaroid={() => {
+            setDressOpen(false);
+            setPolaroidOpen(true);
+          }}
+        />
+
+        {/* Hub / Scrapbook Sheet (P1-3) */}
         <HubSheet
           open={hubOpen}
           initialTab={hubTab}
@@ -778,6 +835,9 @@ export const App: React.FC = () => {
           onAddMemory={(memoryType, content) => {
             bridge.interact({ type: 'add_memory', memoryType, content });
             setEconomy((prev) => grantHoneyDrops(prev, 10));
+          }}
+          onEditMemory={(memoryId, content) => {
+            bridge.interact({ type: 'edit_memory', memoryId, content });
           }}
           onDeleteMemory={(memoryId) => bridge.interact({ type: 'delete_memory', memoryId })}
           onToggleOverlay={(enable) => handleToggleOverlay(enable)}

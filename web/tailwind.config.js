@@ -5,8 +5,8 @@ export default {
     extend: {
       fontFamily: {
         sans: ['"PingFang SC"', '"Hiragino Sans GB"', '"Microsoft YaHei UI"', 'system-ui', 'sans-serif'],
-        round: ['"YouYuan"', '"STYuanti-SC-Regular"', '"Hiragino Maru Gothic ProN"', '"PingFang SC"', '"Microsoft YaHei UI"', 'sans-serif'],
-        hand: ['"LXGW WenKai"', '"STKaiti"', '"KaiTi"', '"Kaiti SC"', '"PingFang SC"', 'serif'],
+        round: ['"STYuanti-SC-Regular"', '"Hiragino Maru Gothic ProN"', '"PingFang SC"', '"Microsoft YaHei UI"', 'system-ui', 'sans-serif'],
+        hand: ['"LXGW WenKai"', '"LXGW WenKai Screen"', '"STKaiti"', '"KaiTi"', '"Kaiti SC"', '"PingFang SC"', 'serif'],
         mono: ['"JetBrains Mono"', '"Cascadia Code"', 'ui-monospace', 'SFMono-Regular', 'monospace'],
       },
       colors: {

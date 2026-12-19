@@ -63,6 +63,7 @@ export type InteractAction =
   | { type: 'resolve_loop'; loopId: string; outcome?: string }
   | { type: 'resume_loop'; loopId: string; content?: string }
   | { type: 'add_memory'; memoryType: 'semantic' | 'episodic' | 'milestone'; content: string; importance?: number }
+  | { type: 'edit_memory'; memoryId: string; content: string }
   | { type: 'delete_memory'; memoryId: string };
 
 interface MochiNativeInterface {
@@ -91,6 +92,12 @@ interface MochiNativeInterface {
   exportTraces(): string;
   copyToClipboard(text: string): void;
   minimizeToHome(): void;
+  isVoiceRecognitionAvailable?(): boolean;
+  startVoiceListening?(): string;
+  stopVoiceListening?(): string;
+  speakTts?(text: string, pitch: number, rate: number): string;
+  stopTts?(): string;
+  vibrateTick?(kind: string): void;
 }
 
 declare global {
@@ -1268,18 +1275,20 @@ class MockMochiBackend {
       if (text.includes('傻子') || text.includes('笨蛋') || text.includes('笨笨')) {
         if (isTsundere) {
           mood = 'sassy';
-          reply = '哈？你一个连骂人都只会“小傻子”的家伙，居然还有脸说我？……行吧，看在你今天忙这么久的份上，勉强不跟你计较，哼。';
-          quickReplies = ['错啦错啦，投喂蜂蜜松饼', '嘴硬心软实锤了', '那监工大人夸夸我'];
+          reply = '哈？你连骂人都只会“小傻子”呀。看你今天忙这么久，勉强不跟你计较啦，哼。';
+          quickReplies = ['请你吃松饼', '嘴硬心软呀', '摸摸头'];
           reasoning = '检测到调侃触发词「傻子」，当前为毒舌傲娇人设，严格执行 compiledPolicy 反杀吐槽 + 轻微护短反差，绝不卑微道歉。';
           affectDelta = this.shiftAffect('sassy', -0.08, 0.34, 1.2, 0, 0, '被用户喊小傻子，傲娇反击');
         } else if (isGenki) {
           mood = 'happy';
-          reply = '反弹！超级加倍反弹！不过被你这么叫我居然还有点想笑，是不是偷偷想引起我注意呀？';
+          reply = '反弹！超级加倍反弹！不过被你这么叫还有点想笑，是不是想引起我注意呀？';
+          quickReplies = ['被你发现了', '请你吃松饼', '摸摸头'];
           affectDelta = this.shiftAffect('happy', 0.14, 0.28, 1.5, 0, 0, '被逗弄元气反弹');
           reasoning = '检测到轻度调侃，元气鬼马人设以俏皮反弹回应。';
         } else {
           mood = 'shy';
-          reply = '唔……怎么突然叫人家小傻子啦。虽然有时候是会迷糊一下，但你的每件小事我可都记得清清楚楚呢！';
+          reply = '唔……怎么突然叫人家小傻子啦。你的每件小事，我可都记得清清楚楚呢！';
+          quickReplies = ['逗你玩的啦', '抱抱', '摸摸头'];
           affectDelta = this.shiftAffect('shy', 0.04, 0.16, 1.4, 0, 0, '被调侃害羞鼓脸');
           reasoning = '检测到轻度调侃，软糯治愈人设以害羞鼓脸方式撒娇回应。';
         }
@@ -1323,9 +1332,9 @@ class MockMochiBackend {
         dispatchEvent({ type: 'memory_updated', memories: this.state.memories, openLoops: this.state.openLoops });
         affectDelta = this.shiftAffect('happy', 0.12, 0.1, 1.8, 0, 0, '记住用户最新的咖啡偏好');
         reply = oldMem
-          ? `收到！我把手账里那句「${oldMem.content}」轻轻划掉啦，换成「无糖燕麦拿铁」～少喝点苦美式对胃也好呢，${this.state.persona.userNickname}真自律！`
-          : '好耶，已经记下来你现在只喝无糖燕麦拿铁啦～下次提醒你喝水买咖啡都不会记错！';
-        quickReplies = ['去记忆档案看看更新', '你也太细心了吧', '顺便提醒我早点睡'];
+          ? `收到！我把之前的冰美式轻轻划掉啦。以后只记无糖燕麦拿铁，对胃也更温柔呢～`
+          : '好耶，已经记下你只喝无糖燕麦拿铁啦～下次提醒你买咖啡绝不记错！';
+        quickReplies = ['你也太细心了', '记得我喝啥吗', '摸摸头'];
         reasoning = '检测到同 topicKey=drink_preference 与冲突词「戒掉/现在只」，触发 save_memory 冲突覆盖逻辑，旧记忆标记为 superseded 保留谱系。';
         badges.push({ tool: 'save_memory', label: '更新旧记忆', summary: '覆盖冰美式 → 无糖燕麦拿铁', ok: true });
         toolCalls.push({
@@ -1378,8 +1387,8 @@ class MockMochiBackend {
         this.state.openLoops = [l2, l1, ...this.state.openLoops];
         dispatchEvent({ type: 'memory_updated', memories: this.state.memories, openLoops: this.state.openLoops });
         affectDelta = this.shiftAffect('happy', 0.18, 0.22, 2.2, 0, 0, '记下草莓舒芙蕾约定与面试');
-        reply = '哇，城西的草莓舒芙蕾听起来就软绵绵的！我已经用两个小夹子夹进手账啦：明天先早起加油冲面试，等考完周末就名正言顺去吃双倍草莓舒芙蕾～今晚可别熬太晚哦！';
-        quickReplies = ['今晚11点提醒我睡', '先陪我模拟专注25分钟', '换雨夜背景放松一下'];
+        reply = '城西的草莓舒芙蕾听着就好甜！我都夹进手账啦。明天面试加油，考完周末去吃双倍～';
+        quickReplies = ['提醒我早睡', '陪我专注会儿', '有你真好'];
         reasoning = '句子包含两项未闭环事项：1) 周末草莓舒芙蕾(promise, urgency=0.70)；2) 明天早起准备面试(issue, urgency=0.88)。并行调用两次 track_open_loop。';
         badges.push({ tool: 'track_open_loop', label: '记下约定', summary: '城西草莓舒芙蕾', ok: true });
         badges.push({ tool: 'track_open_loop', label: '追踪困扰', summary: '明天早起准备面试', ok: true });
@@ -1432,8 +1441,8 @@ class MockMochiBackend {
         dispatchEvent({ type: 'room_updated', room: this.state.room });
         affectDelta = this.shiftAffect('shy', 0.16, -0.14, 2.5, 2, 0, '切换氛围并开启陪伴计时');
         mood = 'shy';
-        reply = `好呀，暖黄台灯已经点亮，窗外也下起淅淅沥沥的小雨啦。${ACTIVITY_LABELS[act]} ${mins} 分钟倒计时开始！加班辛苦了，今天剩下的时间就什么都别想，我就在旁边陪着你～`;
-        quickReplies = ['谢谢麻薯，好治愈', '你先吃块熊掌曲奇', '看看这次的工具链路'];
+        reply = `好呀，暖黄台灯点亮啦。${ACTIVITY_LABELS[act]} ${mins} 分钟开始咯！我就在旁边安静陪着你～`;
+        quickReplies = ['好治愈呀', '请你吃曲奇', '摸摸头'];
         reasoning = '用户表达加班疲惫并请求多动作联动：change_room_scene(rainy) + control_companion_timer(start, watch_drama, 25) + set_mood_and_expression。';
         badges.push({ tool: 'change_room_scene', label: '切换场景', summary: themeMeta.name, ok: true });
         badges.push({ tool: 'control_companion_timer', label: '陪伴计时', summary: `${ACTIVITY_LABELS[act]} ${mins}分钟`, ok: true });
@@ -1463,17 +1472,18 @@ class MockMochiBackend {
         mood = 'shy';
         affectDelta = this.shiftAffect('shy', 0.14, -0.16, 2.0, 2, 0, '温柔安抚疲惫与拥抱');
         reply = isTsundere
-          ? `笨蛋，累了怎么不早点过来靠着……行啦，过来给你抱一下。现在什么都别想，我就在这儿安静陪着你。`
-          : `过来抱抱，${this.state.persona.userNickname}～今天撑了这么久已经超级棒啦，现在什么都不用想，靠着我安安静静歇一会儿吧。`;
-        quickReplies = ['换个雨夜氛围吧', '陪我专注放空15分钟', '有你在真好'];
+          ? `笨蛋，累了怎么不早点过来靠着。行啦，给你抱一下，我就在这儿陪着你。`
+          : `过来抱抱，${this.state.persona.userNickname}～今天已经超级棒啦，靠着我安安静静歇一会儿吧。`;
+        quickReplies = ['换雨夜氛围', '陪我待会儿', '有你在真好'];
         reasoning = '感知到用户疲惫与拥抱诉求，放缓唤醒度（ΔA=-0.16）并以低打扰温暖共情接住情绪。';
         badges.push({ tool: 'set_mood_and_expression', label: '温柔拥抱', summary: '放缓语速安静守候', ok: true });
       } else {
         mood = isTsundere ? 'sassy' : 'happy';
         affectDelta = this.shiftAffect(mood, 0.1, 0.08, 1.0, 0, 0, '日常聊天陪伴');
         reply = isTsundere
-          ? `哼，这也要专门跑来跟我说呀？……不过既然${this.state.persona.userNickname}开口了，我就勉为其难认真听完吧。还有什么想吐槽的吗？`
-          : `嗯嗯，我认真听着呢～只要你愿意和我分享，哪怕是最琐碎的小事我都会记在心上。顺便说一句，记得喝口温水呀，${this.state.persona.userNickname}。`;
+          ? `哼，这也要专门跑来跟我说呀？不过既然你开口了，我就认真听完吧。还有啥想聊的？`
+          : `嗯嗯，我认真听着呢～哪怕是最琐碎的小事我都会记在心上。记得喝口温水呀，${this.state.persona.userNickname}。`;
+        quickReplies = isTsundere ? ['才没有呢', '请你吃松饼', '你在干嘛呀'] : ['抱抱', '你在干嘛呀', '摸摸头'];
         reasoning = `检索命中 ${hits.length} 条公开记忆（已 SQL 隔离 ${this.secrets.length} 条悄悄话），以 ${this.state.persona.presetKey} 人设生成自然共情回复。`;
       }
 
@@ -1778,7 +1788,7 @@ class MockMochiBackend {
     }
 
     window.setTimeout(() => {
-      const reply = `哇，我看到这张照片啦！（${visualSummary.slice(0, 26)}…）能把你眼前看到的画面分我一半，感觉就像真的坐在你旁边一样～我已经把这一刻夹进手账本里咯！`;
+      const reply = `哇，我看到这张照片啦！能把你眼前的画面分我一半，就像坐在你旁边一样～已经夹进手账本咯！`;
       const aiMsg: MessageDto = {
         id: uid('msg'),
         role: 'assistant',
@@ -1787,7 +1797,7 @@ class MockMochiBackend {
         mood: 'happy',
         traceId,
         badges: [{ tool: 'write_journal_entry', label: '视觉珍藏', summary: displayCaption.slice(0, 18), ok: true }],
-        quickReplies: ['好看吧，下次还拍给你', '猜猜这是在哪拍的'],
+        quickReplies: ['下次还拍给你', '猜猜在哪拍的', '抱抱'],
         createdAt: Date.now(),
       };
       this.state.messages = [...this.state.messages, aiMsg];
@@ -2151,6 +2161,17 @@ class MockMochiBackend {
         this.persist();
         dispatchEvent({ type: 'memory_updated', memories: this.state.memories, openLoops: this.state.openLoops });
         dispatchEvent({ type: 'toast', message: '她已经记进手账啦', tone: 'success' });
+        return { ok: true };
+      }
+      case 'edit_memory': {
+        const nextText = action.content.trim();
+        if (!nextText) return { ok: false };
+        this.state.memories = this.state.memories.map((m) =>
+          m.id === action.memoryId ? { ...m, content: nextText, lastAccessedAt: now } : m,
+        );
+        this.persist();
+        dispatchEvent({ type: 'memory_updated', memories: this.state.memories, openLoops: this.state.openLoops });
+        dispatchEvent({ type: 'toast', message: '手账里的记录改好啦', tone: 'success' });
         return { ok: true };
       }
       case 'delete_memory': {
@@ -2634,5 +2655,68 @@ export const bridge = {
       return;
     }
     dispatchEvent({ type: 'toast', message: '预览模式：真机上将自动退回手机桌面展示悬浮桌宠', tone: 'info' });
+  },
+
+  isNativeVoiceAvailable(): boolean {
+    if (hasNativeBridge() && typeof window.MochiNative!.isVoiceRecognitionAvailable === 'function') {
+      try {
+        return Boolean(window.MochiNative!.isVoiceRecognitionAvailable());
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  },
+
+  startNativeVoiceListening(): void {
+    if (hasNativeBridge() && typeof window.MochiNative!.startVoiceListening === 'function') {
+      try {
+        window.MochiNative!.startVoiceListening();
+      } catch {
+        // ignore
+      }
+    }
+  },
+
+  stopNativeVoiceListening(): void {
+    if (hasNativeBridge() && typeof window.MochiNative!.stopVoiceListening === 'function') {
+      try {
+        window.MochiNative!.stopVoiceListening();
+      } catch {
+        // ignore
+      }
+    }
+  },
+
+  speakNativeTts(text: string, pitch = 1.1, rate = 0.98): boolean {
+    if (hasNativeBridge() && typeof window.MochiNative!.speakTts === 'function') {
+      try {
+        const res = safeParse(window.MochiNative!.speakTts(text, pitch, rate), { ok: false });
+        return Boolean(res.ok);
+      } catch {
+        return false;
+      }
+    }
+    return false;
+  },
+
+  stopNativeTts(): void {
+    if (hasNativeBridge() && typeof window.MochiNative!.stopTts === 'function') {
+      try {
+        window.MochiNative!.stopTts();
+      } catch {
+        // ignore
+      }
+    }
+  },
+
+  hapticTick(kind: 'soft' | 'unlock' = 'soft'): void {
+    if (hasNativeBridge() && typeof window.MochiNative!.vibrateTick === 'function') {
+      try {
+        window.MochiNative!.vibrateTick(kind);
+      } catch {
+        // ignore
+      }
+    }
   },
 };

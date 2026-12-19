@@ -11,7 +11,8 @@ import {
   X,
 } from 'lucide-react';
 import { cozyAudio } from '../audio';
-import type { AgentStatusEvent, AppSnapshotDto, MessageDto, Mood } from '../types';
+import { bridge, subscribeEvents } from '../bridge';
+import type { AgentStatusEvent, AppSnapshotDto, MessageDto, MochiEvent, Mood } from '../types';
 import { formatDuration, getMochiSprite, getMoodMeta, mediaUrl } from '../utils';
 
 export interface VoiceCallModalProps {
@@ -146,7 +147,10 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
   const speakFallbackTimerRef = useRef<number | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
 
-  const speechSupported = useMemo(() => Boolean(getSpeechRecognitionCtor()), []);
+  const speechSupported = useMemo(
+    () => Boolean(getSpeechRecognitionCtor()) || bridge.isNativeVoiceAvailable(),
+    [],
+  );
 
   const latestAssistant: MessageDto | null = useMemo(() => {
     for (let i = messages.length - 1; i >= 0; i--) {
@@ -182,6 +186,9 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       window.clearTimeout(speakFallbackTimerRef.current);
       speakFallbackTimerRef.current = null;
     }
+    if (bridge.isNative()) {
+      bridge.stopNativeTts();
+    }
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
@@ -193,6 +200,9 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
   }, []);
 
   const stopRecognition = useCallback(() => {
+    if (bridge.isNative()) {
+      bridge.stopNativeVoiceListening();
+    }
     const rec = recognitionRef.current;
     recognitionRef.current = null;
     if (rec) {
@@ -263,6 +273,51 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
+  // Subscribe to native Android SpeechRecognizer & TextToSpeech events
+  useEffect(() => {
+    if (!open || !bridge.isNative()) return;
+    return subscribeEvents((ev: MochiEvent) => {
+      if (ev.type === 'native_speech') {
+        const state = String(ev.state ?? '');
+        const text = String(ev.text ?? '').trim();
+        if (state === 'listening') {
+          setIsListening(true);
+        } else if (state === 'partial') {
+          liveTranscriptRef.current = text;
+          setLiveTranscript(text);
+        } else if (state === 'final') {
+          setIsListening(false);
+          const finalTxt = text || liveTranscriptRef.current.trim();
+          if (!sentUtteranceRef.current && finalTxt) {
+            sentUtteranceRef.current = true;
+            dispatchVoiceText(finalTxt);
+          }
+        } else if (state === 'error') {
+          setIsListening(false);
+          const errCode = String(ev.error ?? '');
+          if (errCode === 'no-speech') {
+            setMicHint('没听清呢，可以再点一下麦克风或用下方轻语胶囊～');
+          } else {
+            setKeyboardOpen(true);
+            setMicHint('麦克风暂未就绪，可直接点击轻语胶囊或打字和她说话～');
+            window.setTimeout(() => inputRef.current?.focus(), 60);
+          }
+        }
+      } else if (ev.type === 'native_tts') {
+        const state = String(ev.state ?? '');
+        if (state === 'start') {
+          setIsSpeaking(true);
+        } else if (state === 'done' || state === 'error') {
+          if (speakFallbackTimerRef.current !== null) {
+            window.clearTimeout(speakFallbackTimerRef.current);
+            speakFallbackTimerRef.current = null;
+          }
+          setIsSpeaking(false);
+        }
+      }
+    });
+  }, [open, dispatchVoiceText]);
+
   // Speak newly arrived assistant replies during the live voice session
   useEffect(() => {
     if (!open || !latestAssistant) return;
@@ -276,7 +331,7 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
     lastSpokenAssistantIdRef.current = latestAssistant.id;
     setLastUserWhisper('');
 
-    if (!ttsEnabled || typeof window === 'undefined' || !('speechSynthesis' in window)) {
+    if (!ttsEnabled) {
       return;
     }
 
@@ -288,6 +343,25 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       .trim();
 
     if (!cleanSpeech) return;
+
+    const tuning = getPersonaVoiceTuning(persona.presetKey);
+
+    if (bridge.isNative()) {
+      const started = bridge.speakNativeTts(cleanSpeech, tuning.pitch, tuning.rate);
+      if (started) {
+        setIsSpeaking(true);
+        const estimatedMs = Math.min(15000, Math.max(2200, cleanSpeech.length * 235));
+        speakFallbackTimerRef.current = window.setTimeout(() => {
+          setIsSpeaking(false);
+          speakFallbackTimerRef.current = null;
+        }, estimatedMs);
+        return;
+      }
+    }
+
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) {
+      return;
+    }
 
     try {
       const utterance = new SpeechSynthesisUtterance(cleanSpeech);
@@ -589,6 +663,15 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
       if (pending) {
         dispatchVoiceText(pending);
       }
+      return;
+    }
+
+    if (bridge.isNative() && bridge.isNativeVoiceAvailable()) {
+      liveTranscriptRef.current = '';
+      setLiveTranscript('');
+      sentUtteranceRef.current = false;
+      setIsListening(true);
+      bridge.startNativeVoiceListening();
       return;
     }
 

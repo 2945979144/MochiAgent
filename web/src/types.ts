@@ -1,6 +1,8 @@
 export type Mood = 'idle' | 'happy' | 'shy' | 'thinking' | 'sassy' | 'sleepy';
 export type RoomTheme = 'sunset' | 'sakura' | 'starry' | 'rainy';
 export type OutfitId = 'classic_cream' | 'berry_pink' | 'lavender_night';
+export type HeadwearId = 'none' | 'sakura_clip' | 'honey_crown' | 'daisy_pin';
+export type PropAccessoryId = 'none' | 'clover_badge' | 'star_balloon' | 'strawberry_pouch';
 export type SurfaceSource = 'room' | 'overlay' | 'proactive' | 'system' | 'vault';
 export type MemoryType = 'episodic' | 'semantic' | 'open_loop' | 'secret' | 'milestone';
 export type MemoryStatus = 'active' | 'resolved' | 'superseded';
@@ -361,6 +363,8 @@ export interface MochiEvent {
     | 'sync_progress'
     | 'overlay_updated'
     | 'connection_test'
+    | 'native_speech'
+    | 'native_tts'
     | 'toast';
   [key: string]: unknown;
 }

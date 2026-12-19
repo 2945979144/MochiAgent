@@ -82,8 +82,8 @@ class ToolRegistry(
                 "mood_label" to prop("string", "心情词，如 软乎乎/小得意")
             ), listOf("activity", "note")))
 
-            put(fn("suggest_quick_replies", "为用户提供 2-3 个自然、简短、符合语境的快捷回复选项。", obj(
-                "options" to arrayProp("string", "2-3条不超过14字的快捷回复")
+            put(fn("suggest_quick_replies", "为用户提供 2-3 个自然、口语化、不超过 8 字的快捷回复反应（如“抱抱”“你在干嘛呀”“才没有”）。", obj(
+                "options" to arrayProp("string", "2-3条不超过8字的口语化简短回应")
             ), listOf("options")))
         }
     }

@@ -1,11 +1,15 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AudioLines, BookOpen, Menu, Sparkles } from 'lucide-react';
+import { ArrowLeft, AudioLines, BookOpen, Menu, Sparkles, X } from 'lucide-react';
 import { cozyAudio } from '../audio';
+import { bridge } from '../bridge';
 import type {
   AgentStatusEvent,
   AppSnapshotDto,
+  FoodItemDto,
+  HeadwearId,
   MessageDto,
   Mood,
+  PropAccessoryId,
   RoomTheme,
 } from '../types';
 import {
@@ -18,6 +22,8 @@ import {
   toHomeBubbleSnippet,
 } from '../utils';
 import { AmbientParticles } from './AmbientParticles';
+import type { ChatVisualState } from './ChatDrawer';
+import { MochiAccessoryLayer } from './MochiAccessoryLayer';
 
 type AutonomousActivity = 'center' | 'window' | 'console' | 'doze';
 
@@ -30,6 +36,18 @@ interface HeartBurst {
   color: string;
   size: number;
   glyph: string;
+}
+
+interface FlyingSnack {
+  id: number;
+  emoji: string;
+  startDx: number;
+  startDy: number;
+}
+
+interface MouthRewardParticle {
+  id: number;
+  label: string;
 }
 
 const ACTIVITY_X: Record<AutonomousActivity, number> = {
@@ -50,7 +68,7 @@ function getActivityThought(activity: AutonomousActivity, theme: RoomTheme): str
       case 'starry':
         return '今晚会有流星吗';
       default:
-        return '晚霞软绵绵的…';
+        return '云朵软绵绵的…';
     }
   }
   return null;
@@ -62,6 +80,12 @@ export interface RoomStageProps {
   streamingText: string;
   proactiveCountdown: number | null;
   chatOpen: boolean;
+  chatVisualState?: ChatVisualState;
+  feedTrayOpen?: boolean;
+  onCloseFeedTray?: () => void;
+  onBackToInteractFromFeed?: () => void;
+  equippedHeadwear?: HeadwearId;
+  equippedProp?: PropAccessoryId;
   onOpenChat: () => void;
   onOpenInteract: () => void;
   onOpenHub: () => void;
@@ -149,7 +173,6 @@ function getCharacterThemeFilter(theme: RoomTheme): string {
     case 'sakura':
       return 'saturate(1.04) brightness(1.01) drop-shadow(0 -2px 10px rgba(255,222,232,0.52)) drop-shadow(0 14px 22px rgba(74,42,36,0.24))';
     default:
-      // Warm sunset backlight rim + warm golden ambient integration
       return 'sepia(0.11) saturate(1.09) brightness(0.97) contrast(1.02) drop-shadow(0 -3px 12px rgba(255,186,102,0.55)) drop-shadow(0 16px 24px rgba(54,26,12,0.34))';
   }
 }
@@ -185,22 +208,40 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   agentStatus,
   streamingText,
   chatOpen,
+  chatVisualState,
+  feedTrayOpen = false,
+  onCloseFeedTray,
+  onBackToInteractFromFeed,
+  equippedHeadwear = 'none',
+  equippedProp = 'none',
   onOpenChat,
   onOpenInteract,
   onOpenHub,
   onOpenSettings,
   onPatMochi,
+  onFeed,
   onLongPressGreeting,
   ambientPlaying,
   onOpenVoice,
 }) => {
-  const { persona, affect, room, messages, openLoops, isNativeAndroid } = snapshot;
+  const { persona, affect, room, messages, openLoops, foods, isNativeAndroid } = snapshot;
 
   const [bouncing, setBouncing] = useState(false);
+  const [chewing, setChewing] = useState(false);
   const [patGlow, setPatGlow] = useState(false);
   const [patTilt, setPatTilt] = useState(3.5);
   const [hearts, setHearts] = useState<HeartBurst[]>([]);
   const [parallax, setParallax] = useState<{ x: number; y: number }>({ x: 0, y: 0 });
+
+  // Feeding animations (single-click fly-to-mouth & drag-to-mouth + mouth '+26 🍯' particle)
+  const [flyingSnack, setFlyingSnack] = useState<FlyingSnack | null>(null);
+  const [mouthRewards, setMouthRewards] = useState<MouthRewardParticle[]>([]);
+  const [draggingFood, setDraggingFood] = useState<{
+    food: FoodItemDto;
+    x: number;
+    y: number;
+    nearMouth: boolean;
+  } | null>(null);
 
   // Living Rig: Natural Resting & Expressive Decay + Blinking + Speaking + Pose Cushion
   const [expressiveActive, setExpressiveActive] = useState(false);
@@ -218,7 +259,15 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   const [thoughtReady, setThoughtReady] = useState(false);
 
   const containerRef = useRef<HTMLDivElement | null>(null);
+  const mochiBtnRef = useRef<HTMLButtonElement | null>(null);
   const heartIdRef = useRef(0);
+  const snackIdRef = useRef(0);
+  const dragPointerRef = useRef<{
+    food: FoodItemDto;
+    startX: number;
+    startY: number;
+    moved: boolean;
+  } | null>(null);
   const lastPatRef = useRef(0);
   const expressiveTimerRef = useRef<number | null>(null);
   const bubbleFadeTimerRef = useRef<number | null>(null);
@@ -278,7 +327,6 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     cozyAudio.setTheme(room.theme);
   }, [room.theme]);
 
-  // Subtle mobile gyroscope tilt fallback when available
   useEffect(() => {
     const handleOrientation = (ev: DeviceOrientationEvent) => {
       if (ev.gamma === null || ev.beta === null) return;
@@ -340,7 +388,6 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     return null;
   }, [messages]);
 
-  // Schedule 6-second fade to '…' on mount and whenever latestAssistant changes
   const initialMsgIdRef = useRef<string | null>(latestAssistant?.id ?? null);
   useEffect(() => {
     if (!latestAssistant) return;
@@ -379,7 +426,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   );
 
   const isBusy = Boolean(agentStatus && agentStatus.phase !== 'idle');
-  const isSpeaking = streamingText.length > 0 || speakingHold;
+  const isSpeaking = streamingText.length > 0 || speakingHold || Boolean(chatOpen && chatVisualState?.speaking);
 
   useEffect(() => {
     if (isBusy || streamingText.length > 0) {
@@ -410,10 +457,10 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   }, [isBusy, isSpeaking, noteUserInteraction, scheduleBubbleCollapse, triggerExpressiveWindow]);
 
   useEffect(() => {
-    if (chatOpen) {
+    if (chatOpen || feedTrayOpen) {
       noteUserInteraction();
     }
-  }, [chatOpen, noteUserInteraction]);
+  }, [chatOpen, feedTrayOpen, noteUserInteraction]);
 
   const hasRetroConsole = room.placedGifts.includes('retro_console');
   useEffect(() => {
@@ -423,7 +470,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   }, [activity, hasRetroConsole]);
 
   // Autonomous Room Life State Machine
-  const canRoam = !chatOpen && !isBusy && !isSpeaking;
+  const canRoam = !chatOpen && !feedTrayOpen && !isBusy && !isSpeaking;
   useEffect(() => {
     if (!canRoam) {
       setActivity((prev) => (prev === 'center' ? prev : 'center'));
@@ -497,6 +544,9 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   }, [effectiveActivity, targetActivityX]);
 
   const rigMood: Mood = useMemo(() => {
+    if (chatOpen && chatVisualState?.overrideMood) {
+      return chatVisualState.overrideMood;
+    }
     if (isBusy && agentStatus?.phase !== 'responding') return 'thinking';
     if (transientMood) return transientMood;
     if (expressiveActive || isBusy || isSpeaking) {
@@ -508,6 +558,8 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     if (effectiveActivity === 'console') return 'thinking';
     return 'idle';
   }, [
+    chatOpen,
+    chatVisualState?.overrideMood,
     isBusy,
     agentStatus?.phase,
     transientMood,
@@ -543,6 +595,112 @@ export const RoomStage: React.FC<RoomStageProps> = ({
       ? getActivityThought(effectiveActivity, room.theme)
       : null;
 
+  const getMouthCenterScreen = useCallback((): { x: number; y: number } => {
+    const btn = mochiBtnRef.current;
+    if (!btn) return { x: window.innerWidth / 2, y: window.innerHeight * 0.42 };
+    const r = btn.getBoundingClientRect();
+    return {
+      x: r.left + r.width * 0.5,
+      y: r.top + r.height * 0.43,
+    };
+  }, []);
+
+  const completeChomp = useCallback(
+    (food: FoodItemDto) => {
+      noteUserInteraction();
+      bridge.hapticTick('soft');
+      cozyAudio.playChime('warm');
+      const reactionMood: Mood = food.id === 'bitter_juice' ? 'sassy' : 'happy';
+      triggerExpressiveWindow(reactionMood, 7500);
+      scheduleBubbleCollapse();
+
+      setChewing(false);
+      window.requestAnimationFrame(() => setChewing(true));
+      window.setTimeout(() => setChewing(false), 700);
+
+      // Single mouth floating reward particle (+26 🍯), zero system toast, zero duplicate '啊呜～' tag
+      const pid = ++snackIdRef.current;
+      const label = food.id === 'bitter_juice' ? `+${food.hungerGain} 🥬` : `+${food.hungerGain} 🍯`;
+      setMouthRewards((prev) => [...prev.slice(-3), { id: pid, label }]);
+      window.setTimeout(() => {
+        setMouthRewards((prev) => prev.filter((p) => p.id !== pid));
+      }, 1300);
+
+      onFeed?.(food.id);
+    },
+    [noteUserInteraction, onFeed, scheduleBubbleCollapse, triggerExpressiveWindow],
+  );
+
+  // Launch flying food emoji from clicked snack card straight to Mochi's mouth
+  const launchClickFeed = useCallback(
+    (food: FoodItemDto, sourceRect?: DOMRect) => {
+      const mouth = getMouthCenterScreen();
+      const startX = sourceRect ? sourceRect.left + sourceRect.width / 2 : mouth.x;
+      const startY = sourceRect ? sourceRect.top + sourceRect.height / 2 : mouth.y + 210;
+      const id = ++snackIdRef.current;
+
+      setFlyingSnack({
+        id,
+        emoji: food.emoji,
+        startDx: startX - mouth.x,
+        startDy: startY - mouth.y,
+      });
+
+      window.setTimeout(() => {
+        setFlyingSnack((cur) => (cur?.id === id ? null : cur));
+        completeChomp(food);
+      }, 410);
+    },
+    [completeChomp, getMouthCenterScreen],
+  );
+
+  const handleSnackPointerDown = (food: FoodItemDto, e: React.PointerEvent<HTMLButtonElement>) => {
+    dragPointerRef.current = {
+      food,
+      startX: e.clientX,
+      startY: e.clientY,
+      moved: false,
+    };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+
+  const handleSnackPointerMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = dragPointerRef.current;
+    if (!st) return;
+    const dist = Math.hypot(e.clientX - st.startX, e.clientY - st.startY);
+    if (!st.moved && dist < 8) return;
+    st.moved = true;
+    const mouth = getMouthCenterScreen();
+    const nearMouth = Math.hypot(e.clientX - mouth.x, e.clientY - mouth.y) < 115;
+    setDraggingFood({
+      food: st.food,
+      x: e.clientX,
+      y: e.clientY,
+      nearMouth,
+    });
+  };
+
+  const handleSnackPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const st = dragPointerRef.current;
+    dragPointerRef.current = null;
+    if (!st) return;
+
+    if (!st.moved) {
+      // Crisp single-click feeding!
+      const rect = e.currentTarget.getBoundingClientRect();
+      setDraggingFood(null);
+      launchClickFeed(st.food, rect);
+      return;
+    }
+
+    const mouth = getMouthCenterScreen();
+    const hit = Math.hypot(e.clientX - mouth.x, e.clientY - mouth.y) < 125;
+    setDraggingFood(null);
+    if (hit) {
+      completeChomp(st.food);
+    }
+  };
+
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const el = containerRef.current;
     if (!el) return;
@@ -560,6 +718,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   const handlePat = (e: React.MouseEvent<HTMLButtonElement>) => {
     noteUserInteraction();
     cozyAudio.playPat();
+    bridge.hapticTick('soft');
     triggerExpressiveWindow(affect.mood === 'idle' ? 'happy' : null, 7500);
     scheduleBubbleCollapse();
 
@@ -618,12 +777,16 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     }
   };
 
-  const gazeTiltDeg = parallax.x * 2.2 + (effectiveActivity === 'window' ? -1.8 : 0);
-  const rigAnimClass = bouncing
-    ? 'animate-pat-bounce'
-    : isSpeaking
-      ? 'animate-mochi-talk'
-      : 'animate-breathe';
+  const typingHeadTilt = chatOpen && chatVisualState?.userTyping ? -5.2 : 0;
+  const gazeTiltDeg =
+    typingHeadTilt + parallax.x * 2.2 + (effectiveActivity === 'window' ? -1.8 : 0);
+  const rigAnimClass = chewing
+    ? 'animate-mochi-chew'
+    : bouncing
+      ? 'animate-pat-bounce'
+      : isSpeaking
+        ? 'animate-mochi-talk'
+        : 'animate-breathe';
 
   const rawSpeech = streamingText.length > 0 ? streamingText : latestAssistant?.content ?? '';
   const shortBubbleText = toHomeBubbleSnippet(rawSpeech);
@@ -631,7 +794,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   const isNightTheme = room.theme === 'rainy' || room.theme === 'starry';
   const statusDescription = room.timer.active
     ? `${room.timer.label} ${formatDuration(room.timer.remainingSeconds)}`
-    : `她正在${room.statusPill || '窗边等晚霞'}`;
+    : `她正在${room.statusPill || '窗边晒暖光'}`;
 
   const maskStyle: React.CSSProperties = {
     WebkitMaskImage: `url(${spriteSrc})`,
@@ -683,9 +846,11 @@ export const RoomStage: React.FC<RoomStageProps> = ({
       {/* Subtle Ambient Particles */}
       <AmbientParticles theme={room.theme} />
 
-      {/* Soft Warm Top & Bottom Scrims (Keeps sunset sky open and airy) */}
+      {/* Soft Warm Top & Bottom Scrims */}
       <div
-        className={`pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b ${
+        className={`pointer-events-none absolute inset-x-0 top-0 h-32 bg-gradient-to-b transition-opacity duration-300 ${
+          chatOpen ? 'opacity-30' : 'opacity-100'
+        } ${
           isNightTheme
             ? 'from-[#16121C]/65 via-[#16121C]/25 to-transparent'
             : 'from-[#4A2C1A]/36 via-[#4A2C1A]/12 to-transparent'
@@ -699,8 +864,12 @@ export const RoomStage: React.FC<RoomStageProps> = ({
         }`}
       />
 
-      {/* Top Header: Warm Merged Greeting + Single Cream Frosted-Glass Menu Button (≡) */}
-      <header className={`relative z-20 flex items-start justify-between gap-3 px-4 ${topPad}`}>
+      {/* Top Header: Hidden Cleanly During Co-Frame Chat so Mochi's Head & Ears Are 100% Unobstructed */}
+      <header
+        className={`relative z-20 flex items-start justify-between gap-3 px-4 transition-all duration-200 ${topPad} ${
+          chatOpen ? 'pointer-events-none -translate-y-3 opacity-0' : 'translate-y-0 opacity-100'
+        }`}
+      >
         <div
           onPointerDown={handleGreetingPointerDown}
           onPointerUp={handleGreetingPointerEnd}
@@ -731,10 +900,10 @@ export const RoomStage: React.FC<RoomStageProps> = ({
         </button>
       </header>
 
-      {/* Layer 3: Placed Permanent Gifts Anchored to Scene Furniture (Bookshelf, Windowsill, Rug Corner, Bedside) */}
+      {/* Layer 3: Placed Permanent Gifts Anchored to Scene Furniture */}
       <div
         className={`parallax-layer pointer-events-none absolute inset-0 z-[12] transition-opacity duration-300 ${
-          chatOpen ? 'opacity-25' : 'opacity-100'
+          chatOpen || feedTrayOpen ? 'opacity-20' : 'opacity-100'
         }`}
         style={{
           transform: `translate3d(${(-parallax.x * 8).toFixed(2)}px, ${(-parallax.y * 4).toFixed(2)}px, 0)`,
@@ -766,7 +935,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
         })}
       </div>
 
-      {/* Layer 4: Foreground Stage — Living Mochi (1.2x Scale, Grounded on Rug, Theme-Lit) + Upper-Right Short Bubble */}
+      {/* Layer 4: Foreground Stage — Living Mochi + Co-Frame Chat Framing + Stage Feeding Mouth Target */}
       <main className="pointer-events-none relative z-[14] flex flex-1 flex-col items-center justify-end pb-[86px]">
         <div
           className="parallax-layer flex flex-col items-center"
@@ -776,7 +945,11 @@ export const RoomStage: React.FC<RoomStageProps> = ({
         >
           <div
             className={`pointer-events-auto relative flex flex-col items-center transition-all duration-300 ease-out ${
-              chatOpen ? '-translate-y-[44vh] scale-[0.76]' : 'translate-y-0 scale-100'
+              chatOpen
+                ? '-translate-y-[35vh] scale-[0.92]'
+                : feedTrayOpen
+                  ? '-translate-y-[8vh] scale-[0.95]'
+                  : 'translate-y-0 scale-100'
             }`}
           >
             <div
@@ -803,7 +976,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 }}
               />
 
-              {/* Compact Speech Bubble Anchored to Upper-Right of Mochi's Head (Never Blocks Sunset Window) */}
+              {/* Compact Speech Bubble Anchored to Upper-Right of Mochi's Head */}
               {!chatOpen && (isBusy || shortBubbleText || activityThought) && (
                 <div className="pointer-events-none absolute -right-7 -top-9 z-30 flex flex-col items-start">
                   {isBusy ? (
@@ -848,7 +1021,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 </div>
               )}
 
-              {/* Soft Sleepy Moon/Cloud Particles During Autonomous Doze (Zero Latin Letters) */}
+              {/* Soft Sleepy Moon Particle During Autonomous Doze */}
               {!chatOpen && effectiveActivity === 'doze' && (
                 <div className="pointer-events-none absolute right-5 top-4 z-20" aria-hidden="true">
                   <span
@@ -878,7 +1051,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 </div>
               )}
 
-              {/* Walking Step-Bob + Gaze Tilt + 1.2x Enlarged Character Grounded on the Rug */}
+              {/* Walking Step-Bob + Gaze/Typing Tilt + 1.2x Enlarged Character */}
               <div className={isWalking ? 'animate-mochi-walk' : ''}>
                 <div
                   className="transition-transform duration-200 ease-out"
@@ -889,6 +1062,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 >
                   {/* Button #2 of 6: Mochi Character */}
                   <button
+                    ref={mochiBtnRef}
                     type="button"
                     onClick={handlePat}
                     aria-label={`摸摸${persona.name}的头`}
@@ -916,7 +1090,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                           }`}
                         />
 
-                        {/* Masked Directional Room Lighting Tint (Matches Sunset / Rainy / Sakura / Starry Light) */}
+                        {/* Masked Directional Room Lighting Tint */}
                         <span
                           aria-hidden="true"
                           className="pointer-events-none absolute inset-0 mix-blend-multiply transition-all duration-700"
@@ -933,8 +1107,51 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                             background: getCharacterRimGlow(room.theme),
                           }}
                         />
+
+                        {/* Equipped Headwear & Prop Overlay */}
+                        <MochiAccessoryLayer headwear={equippedHeadwear} prop={equippedProp} />
                       </div>
                     </div>
+
+                    {/* Soft Mouth Target Ring When Dragging a Snack */}
+                    {draggingFood && (
+                      <span
+                        aria-hidden="true"
+                        className={`animate-mouth-ring pointer-events-none absolute left-1/2 top-[43%] z-30 h-14 w-14 rounded-full border-2 border-dashed transition-colors ${
+                          draggingFood.nearMouth
+                            ? 'border-[#ED8D2B] bg-[#FFF4E4]/45 shadow-[0_0_20px_rgba(246,169,75,0.65)]'
+                            : 'border-white/80 bg-white/15'
+                        }`}
+                      />
+                    )}
+
+                    {/* Flying Snack Emoji (Single-Click Fly-to-Mouth) */}
+                    {flyingSnack && (
+                      <span
+                        key={flyingSnack.id}
+                        aria-hidden="true"
+                        className="animate-food-fly pointer-events-none absolute left-1/2 top-[43%] z-40 -ml-5 -mt-5 text-[36px] drop-shadow-[0_6px_14px_rgba(44,24,12,0.28)]"
+                        style={
+                          {
+                            '--fx-start': `${flyingSnack.startDx.toFixed(1)}px`,
+                            '--fy-start': `${flyingSnack.startDy.toFixed(1)}px`,
+                          } as React.CSSProperties
+                        }
+                      >
+                        {flyingSnack.emoji}
+                      </span>
+                    )}
+
+                    {/* Mouth Floating Reward Particle (+26 🍯) — Replaces System Feed Toast */}
+                    {mouthRewards.map((mr) => (
+                      <span
+                        key={mr.id}
+                        aria-hidden="true"
+                        className="animate-mouth-reward pointer-events-none absolute left-[57%] top-[36%] z-40 whitespace-nowrap rounded-full border border-white/95 bg-[#FFF8EB]/95 px-2.5 py-1 font-round text-[13px] font-bold text-[#B85E0F] shadow-[0_6px_18px_rgba(184,94,15,0.22)]"
+                      >
+                        {mr.label}
+                      </span>
+                    ))}
 
                     {/* Warm Rose/Honey Heart Burst Particles */}
                     {hearts.map((h) => (
@@ -959,16 +1176,21 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 </div>
               </div>
 
-              {/* Dual-Layer Grounded Elliptical Contact Shadow Directly Under Mochi's Boots on the Rug */}
-              <div className="pointer-events-none relative -mt-5 flex flex-col items-center" aria-hidden="true">
+              {/* Dual-Layer Grounded Elliptical Contact Shadow */}
+              <div
+                className={`pointer-events-none relative -mt-5 flex flex-col items-center transition-opacity duration-300 ${
+                  chatOpen ? 'opacity-0' : 'opacity-100'
+                }`}
+                aria-hidden="true"
+              >
                 <div
                   className={`h-6 w-40 rounded-full bg-[#3A1F10]/38 blur-[7px] transition-all duration-300 ${
-                    bouncing ? 'scale-x-125 scale-y-90 opacity-45' : 'animate-shadow-breathe'
+                    bouncing || chewing ? 'scale-x-125 scale-y-90 opacity-45' : 'animate-shadow-breathe'
                   }`}
                 />
                 <div
                   className={`-mt-4 h-3 w-24 rounded-full bg-[#241107]/42 blur-[3px] transition-transform duration-300 ${
-                    bouncing ? 'scale-x-125' : ''
+                    bouncing || chewing ? 'scale-x-125' : ''
                   }`}
                 />
               </div>
@@ -977,10 +1199,119 @@ export const RoomStage: React.FC<RoomStageProps> = ({
         </div>
       </main>
 
+      {/* Inline Stage Snack Feeding Tray (P1-4: Single-Click Flies to Mouth + Drag-to-Mouth Supported) */}
+      {feedTrayOpen && !chatOpen && (
+        <section className="animate-sheet-up absolute inset-x-0 bottom-0 z-30 rounded-t-[28px] border-t border-white/95 bg-[#FFF8F0]/96 px-4 pb-[max(env(safe-area-inset-bottom),16px)] pt-3 shadow-[0_-16px_44px_rgba(44,24,12,0.20)] backdrop-blur-2xl">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              {onBackToInteractFromFeed && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    cozyAudio.playTap();
+                    onBackToInteractFromFeed();
+                  }}
+                  aria-label="返回互动面板"
+                  className="inline-flex h-7 items-center gap-1 rounded-full border border-[#EADACA] bg-white px-2.5 text-[11.5px] font-semibold text-[#5D3C2E] transition hover:bg-[#FFFDF9] active:scale-95"
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                  <span>互动</span>
+                </button>
+              )}
+              <span className="font-round text-[15.5px] font-bold text-[#3E261C]">
+                喂{persona.name}吃点心
+              </span>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5 rounded-full border border-[#EADACA] bg-white px-2.5 py-1 text-[11.5px] font-medium text-[#5D3C2E]">
+                <span>饱腹</span>
+                <div className="h-1.5 w-12 overflow-hidden rounded-full bg-[#F5E3CC]">
+                  <div
+                    className="h-full rounded-full bg-[#F6A94B] transition-all duration-300"
+                    style={{ width: `${Math.min(100, Math.round(affect.hunger))}%` }}
+                  />
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  cozyAudio.playTap();
+                  onCloseFeedTray?.();
+                }}
+                aria-label="收起投喂托盘"
+                className="flex h-8 w-8 items-center justify-center rounded-full border border-[#EADACA] bg-white text-[#5D3C2E] transition hover:bg-[#FFFDF9] active:scale-90"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          </div>
+
+          <p className="mt-1 text-[12px] text-[#7B5443]">
+            点一下就能喂她 · 也可以拖过去喂哦
+          </p>
+
+          <div className="mt-2.5 grid grid-cols-4 gap-2">
+            {foods.map((food) => {
+              const isDisliked = food.tag.includes('讨厌');
+              const isFav = food.tag.includes('最爱') || food.tag.includes('超喜欢');
+              return (
+                <button
+                  key={food.id}
+                  type="button"
+                  onPointerDown={(e) => handleSnackPointerDown(food, e)}
+                  onPointerMove={handleSnackPointerMove}
+                  onPointerUp={handleSnackPointerUp}
+                  onPointerCancel={() => {
+                    dragPointerRef.current = null;
+                    setDraggingFood(null);
+                  }}
+                  className="group flex touch-none flex-col items-center rounded-2xl border border-[#EADACA] bg-white/95 p-2.5 text-center shadow-[0_3px_10px_rgba(62,38,28,0.04)] transition hover:border-[#F6A94B] active:scale-95"
+                >
+                  <span className="text-[28px] leading-none transition-transform group-hover:scale-110">
+                    {food.emoji}
+                  </span>
+                  <span className="mt-1.5 line-clamp-1 text-[12px] font-semibold text-[#3E261C]">
+                    {food.name}
+                  </span>
+                  <span
+                    className={`mt-1 rounded-full px-2 py-0.5 text-[11px] font-semibold ${
+                      isDisliked
+                        ? 'bg-rose-100 text-rose-700'
+                        : isFav
+                          ? 'bg-[#FFF0D6] text-[#9A5210]'
+                          : 'bg-emerald-50 text-emerald-700'
+                    }`}
+                  >
+                    {food.tag}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </section>
+      )}
+
+      {/* Dragged Snack Floating Cursor */}
+      {draggingFood && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none fixed z-50 -ml-6 -mt-6 text-[42px] drop-shadow-[0_10px_20px_rgba(44,24,12,0.30)]"
+          style={{
+            left: `${draggingFood.x}px`,
+            top: `${draggingFood.y}px`,
+          }}
+        >
+          {draggingFood.food.emoji}
+        </div>
+      )}
+
       {/* Warm Cream Floating Bottom Dock (Buttons #3, #4, #5, #6 of 6) */}
       <footer
         className={`relative z-20 transition-all duration-200 ${
-          chatOpen ? 'pointer-events-none translate-y-6 opacity-0' : 'translate-y-0 opacity-100'
+          chatOpen || feedTrayOpen
+            ? 'pointer-events-none translate-y-6 opacity-0'
+            : 'translate-y-0 opacity-100'
         }`}
       >
         <div className="mx-3.5 mb-[max(env(safe-area-inset-bottom),14px)] flex items-center gap-1.5 rounded-[28px] border border-white/80 bg-[#FFF8F0]/90 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_18px_42px_rgba(40,20,10,0.22)] backdrop-blur-2xl">
