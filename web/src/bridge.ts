@@ -64,7 +64,9 @@ export type InteractAction =
   | { type: 'resume_loop'; loopId: string; content?: string }
   | { type: 'add_memory'; memoryType: 'semantic' | 'episodic' | 'milestone'; content: string; importance?: number }
   | { type: 'edit_memory'; memoryId: string; content: string }
-  | { type: 'delete_memory'; memoryId: string };
+  | { type: 'delete_memory'; memoryId: string }
+  | { type: 'ask_nickname_if_skipped' }
+  | { type: 'reply_nickname'; rawInput: string };
 
 interface MochiNativeInterface {
   getBootstrapState(): string;
@@ -2179,6 +2181,69 @@ class MockMochiBackend {
         this.persist();
         dispatchEvent({ type: 'memory_updated', memories: this.state.memories, openLoops: this.state.openLoops });
         dispatchEvent({ type: 'toast', message: '已从手账里擦掉这条记录', tone: 'info' });
+        return { ok: true };
+      }
+      case 'ask_nickname_if_skipped': {
+        const msg: MessageDto = {
+          id: uid('msg'),
+          role: 'assistant',
+          content: '对了，我还不知道该怎么称呼你呢？告诉我你的名字好不好～',
+          source: 'room',
+          mood: 'shy',
+          badges: [],
+          quickReplies: ['叫我小满', '叫我阿泽', '先叫朋友吧'],
+          createdAt: now,
+        };
+        this.state.messages = [...this.state.messages, msg];
+        this.persist();
+        dispatchEvent({ type: 'message_added', message: msg });
+        return { ok: true };
+      }
+      case 'reply_nickname': {
+        const raw = action.rawInput.trim();
+        if (!raw) return { ok: false };
+        const userMsg: MessageDto = {
+          id: uid('msg'),
+          role: 'user',
+          content: raw,
+          source: 'room',
+          badges: [],
+          quickReplies: [],
+          createdAt: now,
+        };
+        this.state.messages = [...this.state.messages, userMsg];
+        dispatchEvent({ type: 'message_added', message: userMsg });
+
+        const extracted = raw
+          .replace(/^(先叫我|先叫|你可以叫我|可以叫我|那就叫我|叫我|我叫|名字是|我是)/, '')
+          .replace(/(吧|呀|啦|哦|喔|呢|[～~！!。.,，\s])+$/g, '')
+          .trim()
+          .slice(0, 12);
+
+        const keepFriend = !extracted || extracted === '朋友' || /先叫.*朋友/.test(raw);
+        if (!keepFriend) {
+          this.state.persona = {
+            ...this.state.persona,
+            userNickname: extracted,
+            updatedAt: now,
+          };
+        }
+        this.shiftAffect('happy', 0.16, 0.14, 2.0, 0, 0, keepFriend ? '确认临时称呼' : `记住了名字：${extracted}`);
+        const replyMsg: MessageDto = {
+          id: uid('msg'),
+          role: 'assistant',
+          content: keepFriend
+            ? '好呀，那你什么时候想换专属称呼，随时告诉我哦～'
+            : `记好啦，${extracted}！以后每天见面我就这么叫你咯～`,
+          source: 'room',
+          mood: 'happy',
+          badges: [],
+          quickReplies: ['好开心呀', '摸摸头', '你在干嘛呀'],
+          createdAt: now + 10,
+        };
+        this.state.messages = [...this.state.messages, replyMsg];
+        this.persist();
+        dispatchEvent({ type: 'snapshot', snapshot: this.getSnapshot() });
         return { ok: true };
       }
     }

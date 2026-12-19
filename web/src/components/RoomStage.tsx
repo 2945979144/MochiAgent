@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, AudioLines, BookOpen, Menu, Sparkles, X } from 'lucide-react';
+import { ArrowLeft, X } from 'lucide-react';
 import { cozyAudio } from '../audio';
 import { bridge } from '../bridge';
 import type {
@@ -14,6 +14,7 @@ import type {
 } from '../types';
 import {
   formatDuration,
+  getDayPeriodByHour,
   getMochiSprite,
   getMoodMeta,
   getOutfitAura,
@@ -590,6 +591,28 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   const outfitAura = getOutfitAura(room.outfit);
   const greeting = getTimeGreeting();
 
+  // 150ms smooth sprite cross-fade on expression/outfit switch (P2-5)
+  const [fadingOutSprite, setFadingOutSprite] = useState<string | null>(null);
+  const prevSpriteSrcRef = useRef<string>(spriteSrc);
+  useEffect(() => {
+    if (prevSpriteSrcRef.current !== spriteSrc) {
+      setFadingOutSprite(prevSpriteSrcRef.current);
+      prevSpriteSrcRef.current = spriteSrc;
+      const t = window.setTimeout(() => setFadingOutSprite(null), 155);
+      return () => window.clearTimeout(t);
+    }
+  }, [spriteSrc]);
+
+  // Real-time clock hour awareness (P2-4)
+  const [clockHour, setClockHour] = useState<number>(() => new Date().getHours());
+  useEffect(() => {
+    const t = window.setInterval(() => {
+      setClockHour(new Date().getHours());
+    }, 60_000);
+    return () => window.clearInterval(t);
+  }, []);
+  const dayPeriod = useMemo(() => getDayPeriodByHour(clockHour), [clockHour]);
+
   const activityThought =
     !chatOpen && canRoam && thoughtReady && bubbleCollapsed
       ? getActivityThought(effectiveActivity, room.theme)
@@ -834,13 +857,18 @@ export const RoomStage: React.FC<RoomStageProps> = ({
         ))}
       </div>
 
-      {/* Layer 2: Atmospheric Sunbeam / Lamplight Glow */}
+      {/* Layer 2: Atmospheric Sunbeam / Lamplight Glow + Real-Time Clock Lighting Layer (P2-4) */}
       <div
         className="parallax-layer pointer-events-none absolute -inset-8 opacity-90 mix-blend-screen transition-opacity duration-700"
         style={{
           background: getWindowBeamStyle(room.theme),
           transform: `translate3d(${(parallax.x * 9).toFixed(2)}px, ${(parallax.y * 5).toFixed(2)}px, 0)`,
         }}
+      />
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute inset-0 transition-all duration-1000"
+        style={{ background: dayPeriod.ambientOverlay }}
       />
 
       {/* Subtle Ambient Particles */}
@@ -885,7 +913,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
           </p>
         </div>
 
-        {/* Button #1 of 6: Single Cream Frosted-Glass Menu Button */}
+        {/* Button #1 of 6: Hand-Drawn Cream Frosted-Glass Menu Button */}
         <button
           type="button"
           onClick={() => {
@@ -894,9 +922,14 @@ export const RoomStage: React.FC<RoomStageProps> = ({
           }}
           title="菜单与偏好"
           aria-label="打开菜单"
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/80 bg-[#FFF8F0]/82 text-[#4A2F23] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_20px_rgba(42,22,12,0.16)] backdrop-blur-xl transition hover:bg-[#FFF8F0]/95 active:scale-90"
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-white/80 bg-[#FFF8F0]/86 text-[#4A2F23] shadow-[inset_0_1px_0_rgba(255,255,255,0.95),0_8px_20px_rgba(42,22,12,0.16)] backdrop-blur-xl transition hover:bg-[#FFF8F0]/96 active:scale-90"
         >
-          <Menu className="h-[18px] w-[18px]" />
+          <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" fill="none" aria-hidden="true">
+            <path d="M5 7.5H19" stroke="#5D3C2E" strokeWidth="2.2" strokeLinecap="round" />
+            <path d="M5 12H16" stroke="#ED8D2B" strokeWidth="2.2" strokeLinecap="round" />
+            <path d="M5 16.5H19" stroke="#5D3C2E" strokeWidth="2.2" strokeLinecap="round" />
+            <circle cx="18.5" cy="12" r="1.5" fill="#ED8D2B" />
+          </svg>
         </button>
       </header>
 
@@ -1080,6 +1113,16 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                               : 'translateY(0) scale(1)',
                         }}
                       >
+                        {fadingOutSprite && (
+                          <img
+                            src={fadingOutSprite}
+                            alt=""
+                            aria-hidden="true"
+                            draggable={false}
+                            style={{ filter: getCharacterThemeFilter(room.theme) }}
+                            className="pointer-events-none absolute inset-0 h-full w-full object-contain opacity-0 transition-opacity duration-150"
+                          />
+                        )}
                         <img
                           src={spriteSrc}
                           alt={`${persona.name}（${rigMoodMeta.label}）`}
@@ -1142,12 +1185,12 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                       </span>
                     )}
 
-                    {/* Mouth Floating Reward Particle (+26 🍯) — Replaces System Feed Toast */}
+                    {/* Mouth Floating Reward Particle (+26 🍯) — Floats Outward Upper-Right Clear of Her Face! */}
                     {mouthRewards.map((mr) => (
                       <span
                         key={mr.id}
                         aria-hidden="true"
-                        className="animate-mouth-reward pointer-events-none absolute left-[57%] top-[36%] z-40 whitespace-nowrap rounded-full border border-white/95 bg-[#FFF8EB]/95 px-2.5 py-1 font-round text-[13px] font-bold text-[#B85E0F] shadow-[0_6px_18px_rgba(184,94,15,0.22)]"
+                        className="animate-mouth-reward pointer-events-none absolute -right-4 top-[24%] z-40 whitespace-nowrap rounded-full border border-white/95 bg-[#FFF8EB]/96 px-2.5 py-1 font-round text-[13px] font-bold text-[#B85E0F] shadow-[0_6px_18px_rgba(184,94,15,0.22)]"
                       >
                         {mr.label}
                       </span>
@@ -1176,10 +1219,10 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 </div>
               </div>
 
-              {/* Dual-Layer Grounded Elliptical Contact Shadow */}
+              {/* Dual-Layer Grounded Elliptical Contact Shadow (Stays Softly Grounded During Co-Frame Chat Too!) */}
               <div
-                className={`pointer-events-none relative -mt-5 flex flex-col items-center transition-opacity duration-300 ${
-                  chatOpen ? 'opacity-0' : 'opacity-100'
+                className={`pointer-events-none relative -mt-5 flex flex-col items-center transition-all duration-300 ${
+                  chatOpen ? 'scale-x-95 opacity-75' : 'opacity-100'
                 }`}
                 aria-hidden="true"
               >
@@ -1314,8 +1357,8 @@ export const RoomStage: React.FC<RoomStageProps> = ({
             : 'translate-y-0 opacity-100'
         }`}
       >
-        <div className="mx-3.5 mb-[max(env(safe-area-inset-bottom),14px)] flex items-center gap-1.5 rounded-[28px] border border-white/80 bg-[#FFF8F0]/90 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_18px_42px_rgba(40,20,10,0.22)] backdrop-blur-2xl">
-          {/* Button #3 of 6: Voice Call */}
+        <div className="mx-3.5 mb-[max(env(safe-area-inset-bottom),14px)] flex items-center gap-1.5 rounded-[28px] border border-white/80 bg-[#FFF8F0]/92 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_18px_42px_rgba(40,20,10,0.22)] backdrop-blur-2xl">
+          {/* Button #3 of 6: Hand-Drawn Voice Call Illustration Icon */}
           <button
             type="button"
             onClick={() => {
@@ -1327,18 +1370,38 @@ export const RoomStage: React.FC<RoomStageProps> = ({
             aria-label="开启语音通话"
             className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#F7B955] via-[#ED8D2B] to-[#E06D3B] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.48),0_6px_16px_rgba(224,109,59,0.30)] transition hover:brightness-105 active:scale-95"
           >
-            <AudioLines className="h-[19px] w-[19px]" />
+            <svg viewBox="0 0 24 24" className="h-[21px] w-[21px]" fill="none" aria-hidden="true">
+              <path
+                d="M7.2 5.5C8 5.5 8.7 6 9 6.7L9.8 8.7C10.1 9.3 9.9 10.1 9.4 10.5L8.3 11.4C9.1 13.1 10.5 14.5 12.2 15.3L13.1 14.2C13.5 13.7 14.3 13.5 14.9 13.8L16.9 14.6C17.6 14.9 18.1 15.6 18.1 16.4V17.4C18.1 18.5 17.1 19.4 16 19.2C10.2 18.3 5.7 13.8 4.8 8C4.6 6.9 5.5 5.5 6.6 5.5H7.2Z"
+                fill="#FFFDF9"
+                fillOpacity="0.92"
+              />
+              <path d="M14.8 6.4C16.3 6.9 17.5 8.1 18 9.6" stroke="#FFF4DC" strokeWidth="1.8" strokeLinecap="round" />
+              <circle cx="14.6" cy="9.2" r="1.1" fill="#FFF4DC" />
+            </svg>
           </button>
 
-          {/* Button #4 of 6: Chat Input Trigger */}
+          {/* Button #4 of 6: Chat Input Trigger with Hand-Drawn Speech Bubble Icon */}
           <button
             type="button"
             onClick={() => {
               cozyAudio.playTap();
               onOpenChat();
             }}
-            className="flex h-11 min-w-0 flex-1 items-center rounded-full px-3 text-left transition hover:bg-[#3E261C]/[0.045] active:scale-[0.99]"
+            className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-2.5 text-left transition hover:bg-[#3E261C]/[0.045] active:scale-[0.99]"
           >
+            <svg viewBox="0 0 24 24" className="h-[19px] w-[19px] shrink-0" fill="none" aria-hidden="true">
+              <path
+                d="M5 11.5C5 7.9 8.1 5 12 5C15.9 5 19 7.9 19 11.5C19 15.1 15.9 18 12 18C10.8 18 9.7 17.7 8.7 17.2L5.5 18.2L6.4 15.4C5.5 14.3 5 13 5 11.5Z"
+                fill="#FFE8CC"
+                stroke="#8C5A3C"
+                strokeWidth="1.7"
+                strokeLinejoin="round"
+              />
+              <circle cx="9.6" cy="11.5" r="1" fill="#8C5A3C" />
+              <circle cx="12" cy="11.5" r="1" fill="#8C5A3C" />
+              <circle cx="14.4" cy="11.5" r="1" fill="#8C5A3C" />
+            </svg>
             <span className="truncate text-[14px] font-medium text-[#5D3C2E]/85">
               和{persona.name}聊聊今天…
             </span>
@@ -1346,7 +1409,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
 
           <span className="h-5 w-px shrink-0 bg-[#3E261C]/10" aria-hidden="true" />
 
-          {/* Right Cluster: 互动 (#5) & 手账 (#6) */}
+          {/* Right Cluster: 互动 (#5) & 手账 (#6) with Custom Hand-Drawn Illustration Icons */}
           <div className="flex shrink-0 items-center gap-1 pr-1">
             {/* Button #5 of 6: 互动 */}
             <button
@@ -1358,7 +1421,15 @@ export const RoomStage: React.FC<RoomStageProps> = ({
               title="小屋互动"
               className="flex h-11 w-[48px] flex-col items-center justify-center rounded-2xl text-[#4A2F23] transition hover:bg-[#3E261C]/[0.06] active:scale-95"
             >
-              <Sparkles className="h-[17px] w-[17px] text-[#ED8D2B]" />
+              <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" fill="none" aria-hidden="true">
+                <path
+                  d="M12 3.8L14.2 8.6L19.4 9.2L15.5 12.7L16.6 17.8L12 15.2L7.4 17.8L8.5 12.7L4.6 9.2L9.8 8.6L12 3.8Z"
+                  fill="#FFD584"
+                  stroke="#B8621B"
+                  strokeWidth="1.6"
+                  strokeLinejoin="round"
+                />
+              </svg>
               <span className="mt-0.5 text-[11px] font-medium leading-none text-[#5D3C2E]">互动</span>
             </button>
 
@@ -1373,7 +1444,23 @@ export const RoomStage: React.FC<RoomStageProps> = ({
               className="relative flex h-11 w-[48px] flex-col items-center justify-center rounded-2xl text-[#4A2F23] transition hover:bg-[#3E261C]/[0.06] active:scale-95"
             >
               <div className="relative">
-                <BookOpen className="h-[17px] w-[17px] text-rose-500/90" />
+                <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" fill="none" aria-hidden="true">
+                  <rect
+                    x="5.5"
+                    y="4"
+                    width="13"
+                    height="16"
+                    rx="3"
+                    fill="#FFD9E2"
+                    stroke="#9E4B5E"
+                    strokeWidth="1.6"
+                  />
+                  <path d="M8.5 4V20" stroke="#9E4B5E" strokeWidth="1.4" />
+                  <path
+                    d="M13.5 10.2C12.7 9.1 11 9.8 11.6 11.1C12 12 13.5 13 13.5 13C13.5 13 15 12 15.4 11.1C16 9.8 14.3 9.1 13.5 10.2Z"
+                    fill="#F46A8A"
+                  />
+                </svg>
                 {activeLoopsCount > 0 && (
                   <span
                     aria-label={`${activeLoopsCount} 项惦记的事`}

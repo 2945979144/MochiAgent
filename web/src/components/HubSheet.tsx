@@ -28,6 +28,7 @@ import {
   getMochiSprite,
   getMoodMeta,
   mediaUrl,
+  toFirstPersonCoreTriple,
   toFirstPersonLoopText,
   toFirstPersonMemoryText,
 } from '../utils';
@@ -70,6 +71,52 @@ function formatShortDate(ts: number): string {
   const d = new Date(ts);
   return `${d.getMonth() + 1}月${d.getDate()}日`;
 }
+
+/**
+ * Hand-drawn Warm Scrapbook Mini Sticker SVG (Replaces discordant system emojis under LXGW WenKai)
+ */
+const ScrapbookMiniSticker: React.FC<{ text: string }> = ({ text }) => {
+  if (/咖啡|美式|拿铁|奶茶/.test(text)) {
+    // Warm Coffee / Milk Tea Cup SVG
+    return (
+      <svg viewBox="0 0 28 28" className="h-5 w-5 shrink-0 opacity-90" fill="none" aria-hidden="true">
+        <path d="M10 6C9.2 7.5 10.8 8.5 10 10" stroke="#C49160" strokeWidth="1.6" strokeLinecap="round" />
+        <path d="M15 5.5C14.2 7 15.8 8 15 9.5" stroke="#C49160" strokeWidth="1.6" strokeLinecap="round" />
+        <path
+          d="M6 12H19V17.5C19 20.5 16.5 23 13.5 23H11.5C8.5 23 6 20.5 6 17.5V12Z"
+          fill="#F9E3C6"
+          stroke="#7B5443"
+          strokeWidth="1.7"
+        />
+        <path d="M19 13.5H21C22.4 13.5 23.5 14.6 23.5 16C23.5 17.4 22.4 18.5 21 18.5H19" stroke="#7B5443" strokeWidth="1.7" />
+      </svg>
+    );
+  }
+  if (/雨|灯/.test(text)) {
+    // Cozy Warm Cloud & Raindrop SVG
+    return (
+      <svg viewBox="0 0 28 28" className="h-5 w-5 shrink-0 opacity-90" fill="none" aria-hidden="true">
+        <path
+          d="M8.5 18.5H19.5C21.7 18.5 23.2 16.8 23.2 14.8C23.2 13 21.8 11.5 20 11.3C19.3 8.8 17 7 14.2 7C11.1 7 8.6 9.3 8.3 12.3C6.6 12.7 5.3 14.1 5.3 15.8C5.3 17.4 6.7 18.5 8.5 18.5Z"
+          fill="#FCEAD2"
+          stroke="#7B5443"
+          strokeWidth="1.6"
+        />
+        <path d="M10.5 21.5L9.5 23.5M15 21.5L14 23.5M19.5 21.5L18.5 23.5" stroke="#D89B62" strokeWidth="1.6" strokeLinecap="round" />
+      </svg>
+    );
+  }
+  // Cute Little Four-Petal Blossom Sticker SVG
+  return (
+    <svg viewBox="0 0 28 28" className="h-5 w-5 shrink-0 opacity-90" fill="none" aria-hidden="true">
+      <circle cx="14" cy="9" r="3.8" fill="#FFD1DC" stroke="#8C5846" strokeWidth="1.4" />
+      <circle cx="19" cy="14" r="3.8" fill="#FFDCE4" stroke="#8C5846" strokeWidth="1.4" />
+      <circle cx="14" cy="19" r="3.8" fill="#FFD1DC" stroke="#8C5846" strokeWidth="1.4" />
+      <circle cx="9" cy="14" r="3.8" fill="#FFDCE4" stroke="#8C5846" strokeWidth="1.4" />
+      <circle cx="14" cy="14" r="2.6" fill="#FFE082" stroke="#8C5846" strokeWidth="1.3" />
+    </svg>
+  );
+};
 
 /**
  * Hand-drawn 5-Stage Relationship Sprout -> Blooming Little Tree Illustration (No 'Stage 2' or raw scores!)
@@ -478,20 +525,22 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                 </div>
 
                 {snapshot.coreMemory?.triples && snapshot.coreMemory.triples.length > 0 ? (
-                  <ul className="mt-2.5 space-y-1.5">
-                    {snapshot.coreMemory.triples.map((t) => (
-                      <li
-                        key={`${t.key}-${t.label}`}
-                        className="flex items-start gap-2 font-hand text-[14.5px] leading-[1.65] text-[#4A2F23]"
-                      >
-                        <span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-[#ED8D2B]" />
-                        <span>
-                          {t.label.includes('禁忌') || t.value.includes('过敏')
-                            ? `我替你牢牢盯着呢：${t.value}`
-                            : `${t.label}：${t.value}`}
-                        </span>
-                      </li>
-                    ))}
+                  <ul className="mt-2.5 space-y-2">
+                    {snapshot.coreMemory.triples.map((t) => {
+                      const line = toFirstPersonCoreTriple(t.label, t.value);
+                      return (
+                        <li
+                          key={`${t.key}-${t.label}`}
+                          className="flex items-center justify-between gap-2 font-hand text-[14.5px] leading-[1.65] text-[#4A2F23]"
+                        >
+                          <div className="flex items-start gap-2">
+                            <span className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-[#ED8D2B]" />
+                            <span>{line}</span>
+                          </div>
+                          <ScrapbookMiniSticker text={line} />
+                        </li>
+                      );
+                    })}
                   </ul>
                 ) : (
                   <p className="mt-2 font-hand text-[14px] leading-relaxed text-[#7B5443]">
@@ -716,9 +765,12 @@ export const HubSheet: React.FC<HubSheetProps> = ({
                           </div>
                         )}
 
-                        <p className="font-hand text-[15px] leading-[1.72] text-[#3E261C]">
-                          {narrative}
-                        </p>
+                        <div className="flex items-start justify-between gap-2.5">
+                          <p className="font-hand text-[15px] leading-[1.72] text-[#3E261C]">
+                            {narrative}
+                          </p>
+                          <ScrapbookMiniSticker text={narrative} />
+                        </div>
 
                         <div className="mt-2 flex items-center justify-between text-[11px] text-[#8C654D]">
                           <span>

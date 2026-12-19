@@ -224,6 +224,39 @@ class CozyAudioEngine {
       osc.stop(t + 0.38);
     });
   }
+
+  // Tactile Polaroid mechanical shutter click-clack
+  playShutter() {
+    this.enabled = true;
+    const ctx = this.ensureCtx();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+
+    const makeClick = (offset: number, peakFreq: number, amp: number) => {
+      const len = Math.floor(ctx.sampleRate * 0.045);
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const env = Math.exp(-i / (ctx.sampleRate * 0.008));
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = peakFreq;
+      bp.Q.value = 1.6;
+      const g = ctx.createGain();
+      g.gain.value = amp;
+      src.connect(bp);
+      bp.connect(g);
+      g.connect(ctx.destination);
+      src.start(now + offset);
+    };
+
+    makeClick(0, 1850, 0.28);
+    makeClick(0.055, 1280, 0.22);
+  }
 }
 
 export const cozyAudio = new CozyAudioEngine();

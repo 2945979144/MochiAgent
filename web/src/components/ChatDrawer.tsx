@@ -293,7 +293,7 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
         </button>
       </div>
 
-      {/* Bottom 61% Co-Frame Message Stream with Seamless Soft Gradient Top Transition (No Hard Card Edge!) */}
+      {/* Bottom 61% Co-Frame Message Stream with Seamless Soft Gradient Top Transition + Grounding Contact Shadow */}
       <section
         className="pointer-events-auto animate-sheet-up relative flex h-[61%] w-full flex-col overflow-hidden"
         style={{
@@ -301,6 +301,11 @@ export const ChatDrawer: React.FC<ChatDrawerProps> = ({
             'linear-gradient(180deg, rgba(255,248,240,0) 0px, rgba(255,248,240,0.82) 34px, rgba(255,248,240,0.96) 68px, #FFF8F0 110px)',
         }}
       >
+        {/* Subtle Elliptical Ground Contact Shadow Under Mochi's Feet at the Upper Gradient Edge */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute left-1/2 top-[12px] z-10 h-4 w-44 -translate-x-1/2 rounded-full bg-[#4A2A16]/20 blur-[6px]"
+        />
         {/* Conversation Timeline with Soft Top Fade Mask */}
         <div
           ref={listRef}

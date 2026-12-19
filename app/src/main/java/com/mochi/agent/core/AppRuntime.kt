@@ -239,6 +239,57 @@ class AppRuntime private constructor(val appContext: Context) {
                     AgentEventBus.emit("memory_updated", mapOf("memories" to repo.getAllPublicMemories(), "openLoops" to repo.getOpenLoops()))
                 }
             }
+            "ask_nickname_if_skipped" -> {
+                val msg = MessageDto(
+                    id = "msg_${UUID.randomUUID().toString().take(8)}",
+                    role = "assistant",
+                    content = "对了，我还不知道该怎么称呼你呢？告诉我你的名字好不好～",
+                    source = "room",
+                    mood = "shy",
+                    quickReplies = listOf("叫我小满", "叫我阿泽", "先叫朋友吧"),
+                    createdAt = System.currentTimeMillis()
+                )
+                repo.addMessage(msg)
+                AgentEventBus.emit("message_added", mapOf("message" to msg))
+            }
+            "reply_nickname" -> {
+                val raw = obj.optString("rawInput", "").trim()
+                if (raw.isNotEmpty()) {
+                    val now = System.currentTimeMillis()
+                    val userMsg = MessageDto(
+                        id = "msg_${UUID.randomUUID().toString().take(8)}",
+                        role = "user",
+                        content = raw,
+                        source = "room",
+                        createdAt = now
+                    )
+                    repo.addMessage(userMsg)
+                    AgentEventBus.emit("message_added", mapOf("message" to userMsg))
+
+                    val extracted = raw
+                        .replace(Regex("^(先叫我|先叫|你可以叫我|可以叫我|那就叫我|叫我|我叫|名字是|我是)"), "")
+                        .replace(Regex("(吧|呀|啦|哦|喔|呢|[～~！!。.,，\\s])+$"), "")
+                        .trim()
+                        .take(12)
+                    val keepFriend = extracted.isEmpty() || extracted == "朋友" || raw.contains("先叫朋友")
+                    if (!keepFriend) {
+                        val updatedPersona = repo.getPersona().copy(userNickname = extracted, updatedAt = now)
+                        repo.savePersona(updatedPersona)
+                    }
+                    val replyMsg = MessageDto(
+                        id = "msg_${UUID.randomUUID().toString().take(8)}",
+                        role = "assistant",
+                        content = if (keepFriend) "好呀，那你什么时候想换专属称呼，随时告诉我哦～"
+                        else "记好啦，${extracted}！以后每天见面我就这么叫你咯～",
+                        source = "room",
+                        mood = "happy",
+                        quickReplies = listOf("好开心呀", "摸摸头", "你在干嘛呀"),
+                        createdAt = now + 10
+                    )
+                    repo.addMessage(replyMsg)
+                    AgentEventBus.emit("snapshot", mapOf("data" to buildSnapshot()))
+                }
+            }
             "add_memory" -> {
                 val mType = obj.optString("memoryType", "").ifBlank { obj.optString("memType", "episodic") }
                     .takeIf { it in setOf("episodic", "semantic", "milestone") } ?: "episodic"

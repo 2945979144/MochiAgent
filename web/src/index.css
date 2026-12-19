@@ -465,7 +465,7 @@
 }
 
 .animate-sheet-up {
-  animation: sheet-up 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: sheet-up 0.34s cubic-bezier(0.22, 1.12, 0.36, 1) forwards;
 }
 
 .animate-fade-in {
@@ -473,7 +473,7 @@
 }
 
 .animate-bubble-in {
-  animation: bubble-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: bubble-in 0.32s cubic-bezier(0.22, 1.16, 0.36, 1) forwards;
 }
 
 .animate-pulse-ring {
@@ -601,16 +601,10 @@
   background-position: 0 0, 10px 10px;
 }
 
-/* Soft notebook lined journal surface */
+/* Soft warm cotton stationery card (no ruled lines cutting through text) */
 .journal-lined-paper {
-  background-color: #FFFBF5;
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0px,
-    transparent 29px,
-    rgba(214, 178, 142, 0.24) 29px,
-    rgba(214, 178, 142, 0.24) 30px
-  );
+  background-color: #FFFDF9;
+  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.92) 0%, rgba(255, 249, 240, 0.96) 100%);
 }
 
 /* Washi tape decorative strip */
@@ -668,18 +662,18 @@
 
 @keyframes mouth-reward-float {
   0% {
-    transform: translate3d(0, 6px, 0) scale(0.8);
+    transform: translate3d(4px, 4px, 0) scale(0.82);
     opacity: 0;
   }
-  20% {
-    transform: translate3d(6px, -6px, 0) scale(1.06);
+  18% {
+    transform: translate3d(16px, -10px, 0) scale(1.05);
     opacity: 1;
   }
   80% {
-    opacity: 0.92;
+    opacity: 0.94;
   }
   100% {
-    transform: translate3d(14px, -46px, 0) scale(0.96);
+    transform: translate3d(38px, -52px, 0) scale(0.96);
     opacity: 0;
   }
 }
@@ -694,4 +688,50 @@
 
 .animate-mouth-reward {
   animation: mouth-reward-float 1.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes listen-nod {
+  0%,
+  100% {
+    transform: translateY(0) rotate(0deg);
+  }
+  30% {
+    transform: translateY(4px) rotate(-1.8deg);
+  }
+  60% {
+    transform: translateY(-1px) rotate(1.2deg);
+  }
+}
+
+@keyframes breath-halo {
+  0%,
+  100% {
+    transform: scale(0.94);
+    opacity: 0.45;
+  }
+  50% {
+    transform: scale(1.08);
+    opacity: 0.88;
+  }
+}
+
+@keyframes camera-flash {
+  0% {
+    opacity: 0.96;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-listen-nod {
+  animation: listen-nod 1.85s ease-in-out infinite;
+}
+
+.animate-breath-halo {
+  animation: breath-halo 1.25s ease-in-out infinite;
+}
+
+.animate-camera-flash {
+  animation: camera-flash 0.52s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }

@@ -207,29 +207,30 @@ export const DressingRoomModal: React.FC<DressingRoomModalProps> = ({
   ];
 
   return (
-    <div className="animate-fade-in absolute inset-0 z-40 flex select-none flex-col justify-between overflow-hidden bg-[#FBF2E6]">
-      {/* Soft-Focused Current Room Background */}
+    <div className="animate-fade-in absolute inset-0 z-40 flex select-none flex-col justify-between overflow-hidden bg-[#2E1C12]">
+      {/* Lightly Soft-Focused Current Room Background (Rich Warm Colors Preserved, Never Muddy Gray!) */}
       <img
         src={mediaUrl(`bg_${previewTheme}.jpg`)}
         alt=""
         draggable={false}
-        className="pointer-events-none absolute inset-0 h-full w-full scale-105 object-cover blur-[7px] brightness-[0.98] transition-all duration-500"
+        className="pointer-events-none absolute inset-0 h-full w-full scale-[1.03] object-cover blur-[5px] saturate-[1.08] brightness-[0.94] transition-all duration-500"
       />
 
-      {/* Warm Cream Stage Wash + Overhead Spotlight Cone */}
+      {/* Warm Edge Vignette + Luminous Overhead Stage Spotlight Beam */}
       <div
         className="pointer-events-none absolute inset-0"
         style={{
           background:
-            'radial-gradient(ellipse 68% 58% at 50% 42%, rgba(255,252,244,0.68) 0%, rgba(255,243,226,0.34) 52%, rgba(72,40,22,0.28) 100%)',
+            'radial-gradient(ellipse 72% 62% at 50% 44%, rgba(255,248,232,0.16) 0%, rgba(56,30,16,0.18) 64%, rgba(36,18,10,0.46) 100%)',
         }}
       />
       <div
-        className="pointer-events-none absolute inset-x-8 top-0 h-[72%]"
+        className="pointer-events-none absolute inset-x-0 top-0 h-[76%]"
         style={{
           background:
-            'conic-gradient(from 164deg at 50% -6%, transparent 0deg, rgba(255,248,228,0.44) 16deg, transparent 32deg)',
-          filter: 'blur(14px)',
+            'linear-gradient(180deg, rgba(255,248,224,0.46) 0%, rgba(255,238,196,0.24) 48%, rgba(255,236,192,0.06) 88%, transparent 100%)',
+          clipPath: 'polygon(35% 0%, 65% 0%, 88% 100%, 12% 100%)',
+          filter: 'blur(12px)',
         }}
       />
 
@@ -329,10 +330,16 @@ export const DressingRoomModal: React.FC<DressingRoomModalProps> = ({
             </div>
           </button>
 
-          {/* Grounded Spotlight Floor Pedestal Shadow */}
-          <div className="pointer-events-none -mt-5 flex flex-col items-center" aria-hidden="true">
-            <div className="h-7 w-48 rounded-full bg-[#FFFDF8]/75 blur-[5px]" />
-            <div className="-mt-6 h-5 w-36 rounded-full bg-[#3E2212]/32 blur-[6px]" />
+          {/* Luminous Warm Stage Spotlight Floor Ring + Grounded Contact Shadow */}
+          <div className="pointer-events-none relative -mt-6 flex flex-col items-center" aria-hidden="true">
+            <div
+              className="h-11 w-60 rounded-full border border-[#FFF5DC]/80 shadow-[0_0_26px_rgba(255,226,162,0.65)]"
+              style={{
+                background:
+                  'radial-gradient(ellipse at 50% 50%, rgba(255,250,234,0.78) 0%, rgba(255,224,158,0.36) 58%, rgba(255,214,136,0) 100%)',
+              }}
+            />
+            <div className="-mt-8 h-4 w-32 rounded-full bg-[#3A1E0E]/36 blur-[4px]" />
           </div>
         </div>
 

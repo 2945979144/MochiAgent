@@ -151,20 +151,61 @@ export function toHomeBubbleSnippet(raw: string): string {
   return `${chars.slice(0, 19).join('')}…`;
 }
 
+export type DayPeriod = 'morning' | 'afternoon' | 'evening' | 'night';
+
+export function getDayPeriodByHour(hour = new Date().getHours()): {
+  period: DayPeriod;
+  label: string;
+  defaultTheme: 'sunset' | 'sakura' | 'starry' | 'rainy';
+  statusPill: string;
+  ambientOverlay: string;
+} {
+  if (hour >= 6 && hour < 11) {
+    return {
+      period: 'morning',
+      label: '清透晨光',
+      defaultTheme: 'sakura',
+      statusPill: '晒着晨光伸懒腰',
+      ambientOverlay:
+        'linear-gradient(135deg, rgba(255, 248, 236, 0.24) 0%, rgba(196, 232, 255, 0.12) 48%, rgba(255, 255, 255, 0) 80%)',
+    };
+  }
+  if (hour >= 11 && hour < 16) {
+    return {
+      period: 'afternoon',
+      label: '午后暖阳',
+      defaultTheme: 'sunset',
+      statusPill: '窝在暖阳里发呆',
+      ambientOverlay:
+        'linear-gradient(135deg, rgba(255, 238, 186, 0.26) 0%, rgba(255, 210, 142, 0.12) 52%, rgba(255, 255, 255, 0) 82%)',
+    };
+  }
+  if (hour >= 16 && hour < 20) {
+    return {
+      period: 'evening',
+      label: '橘粉晚霞',
+      defaultTheme: 'sunset',
+      statusPill: '窗边看橘色晚霞',
+      ambientOverlay:
+        'linear-gradient(135deg, rgba(255, 194, 132, 0.24) 0%, rgba(251, 136, 102, 0.12) 50%, rgba(255, 255, 255, 0) 82%)',
+    };
+  }
+  return {
+    period: 'night',
+    label: '台灯星空',
+    defaultTheme: 'starry',
+    statusPill: '守着小台灯等你',
+    ambientOverlay:
+      'radial-gradient(circle at 24% 62%, rgba(255, 206, 122, 0.22) 0%, rgba(26, 28, 58, 0.26) 62%, rgba(16, 18, 40, 0.36) 100%)',
+  };
+}
+
 export function getDefaultThemeByHour(hour = new Date().getHours()): {
   theme: 'sunset' | 'sakura' | 'starry' | 'rainy';
   statusPill: string;
 } {
-  if (hour >= 6 && hour < 11) {
-    return { theme: 'sakura', statusPill: '晒着晨光伸懒腰' };
-  }
-  if (hour >= 11 && hour < 16) {
-    return { theme: 'sunset', statusPill: '窝在暖阳里发呆' };
-  }
-  if (hour >= 16 && hour < 20) {
-    return { theme: 'sunset', statusPill: '窗边等晚霞' };
-  }
-  return { theme: 'starry', statusPill: '守着小台灯等你' };
+  const info = getDayPeriodByHour(hour);
+  return { theme: info.defaultTheme, statusPill: info.statusPill };
 }
 
 /**
@@ -274,16 +315,51 @@ export function deriveShortQuickReplies(lastAssistantText: string, provided: str
   return ['抱抱', '你在干嘛呀', '摸摸头'];
 }
 
+function stripScrapbookEmojis(s: string): string {
+  return s
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\u{FE0F}]/gu, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
 /**
- * Rewrites raw memory facts into Mochi's warm first-person journal voice.
+ * Rewrites core memory triples into Mochi's warm first-person sentences (zero '标签：值' database style, zero system emojis).
+ */
+export function toFirstPersonCoreTriple(label: string, value: string): string {
+  const cleanVal = stripScrapbookEmojis(value).replace(/。$/, '');
+  const cleanLabel = stripScrapbookEmojis(label);
+
+  if (cleanLabel.includes('禁忌') || cleanLabel.includes('过敏') || cleanVal.includes('过敏')) {
+    return `我替你牢牢盯着忌口呢：${cleanVal}`;
+  }
+  if (/冰美式/.test(cleanVal)) {
+    return '你早上总是离不开一杯冰美式提神';
+  }
+  if (/燕麦拿铁/.test(cleanVal)) {
+    return '你现在改喝更温柔的无糖燕麦拿铁啦';
+  }
+  if (/雨夜/.test(cleanVal) && /台灯|白噪音/.test(cleanVal)) {
+    return '你偏爱雨夜的暖黄台灯和轻柔白噪音';
+  }
+  if (cleanLabel.includes('最近状态')) {
+    return `记得你${cleanVal.replace(/^最近/, '最近')}`;
+  }
+  if (/^(平时|每天|总是|习惯|喜欢|偏爱)/.test(cleanVal)) {
+    return `你${cleanVal}`;
+  }
+  return `我一直记着你${cleanVal}`;
+}
+
+/**
+ * Rewrites raw memory facts into Mochi's warm first-person journal voice (zero discordant system emojis).
  */
 export function toFirstPersonMemoryText(
   content: string,
   supersedesContent?: string | null,
   userNickname?: string,
 ): string {
-  const clean = content.trim().replace(/。$/, '');
-  const oldClean = supersedesContent?.trim().replace(/。$/, '') ?? '';
+  const clean = stripScrapbookEmojis(content).replace(/。$/, '');
+  const oldClean = stripScrapbookEmojis(supersedesContent ?? '').replace(/。$/, '');
 
   if (oldClean) {
     const oldPhrase = oldClean
@@ -292,11 +368,11 @@ export function toFirstPersonMemoryText(
     const newPhrase = clean
       .replace(/^阿眠|^用户/, '')
       .replace(/^已|^现在/, '');
-    return `你以前${oldPhrase}，现在${newPhrase}啦，我帮你记着呢 🙈`;
+    return `你以前${oldPhrase}，现在${newPhrase}啦，我帮你盯着呢`;
   }
 
   // Already in warm first-person / second-person narrative
-  if (/^我们相遇的那天|^你说过|^你喜欢|^我记得|^你送了/.test(clean)) {
+  if (/^我们相遇的那天|^你说过|^你喜欢|^我记得|^你送了|^那天/.test(clean)) {
     return clean;
   }
 
@@ -307,19 +383,19 @@ export function toFirstPersonMemoryText(
   body = body.replace(/^阿眠|^用户提到：|^用户/, '').trim();
 
   if (/冰美式/.test(body)) {
-    return '你说过早上不来一杯冰美式就醒不过来 ☕';
+    return '你说过早上不来一杯冰美式就醒不过来';
   }
   if (/无糖燕麦拿铁/.test(body)) {
-    return '你现在改喝无糖燕麦拿铁啦，少喝苦美式对胃更温柔 ☕';
+    return '你现在改喝无糖燕麦拿铁啦，少喝苦美式对胃更温柔';
   }
   if (/写代码/.test(body) && /雨/.test(body)) {
-    return '你喜欢在下雨天开着暖黄台灯，听着轻音乐忙手头的事 🌧';
+    return '你喜欢在下雨天开着暖黄台灯，听着轻音乐忙手头的事';
   }
   if (/复古掌机/.test(body)) {
-    return '那天你送了我一台粉桃色复古掌机，我每天都擦得干干净净摆在小屋里 🎮';
+    return '那天你送了我一台粉桃色复古掌机，我每天都擦得干干净净摆在小屋里';
   }
   if (/日剧|老歌/.test(body)) {
-    return '那天晚上我们边听雨边看日剧，一直聊到深夜都舍不得道晚安 ✨';
+    return '那天晚上我们边听雨边看日剧，一直聊到深夜都舍不得道晚安';
   }
   if (/^(喜欢|偏爱|习惯|最爱|讨厌|害怕)/.test(body)) {
     return `我记得你${body}`;
@@ -328,7 +404,7 @@ export function toFirstPersonMemoryText(
 }
 
 export function toFirstPersonLoopText(content: string, category: string): string {
-  const clean = content.trim().replace(/。$/, '');
+  const clean = stripScrapbookEmojis(content).replace(/。$/, '');
   if (/^我记着|^一直惦记/.test(clean)) return clean;
   if (category === 'promise') {
     return `我一直记着我们的约定：${clean}`;

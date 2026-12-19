@@ -15,6 +15,8 @@ import { RoomStage } from './components/RoomStage';
 import { SettingsModal, type ConnectionTestResult } from './components/SettingsModal';
 import { SoulSyncOverlay, type SoulSyncState } from './components/SoulSyncOverlay';
 import { VoiceCallModal } from './components/VoiceCallModal';
+import { pickWhileAwayStory, WhileAwayCard, type WhileAwayInfo } from './components/WhileAwayCard';
+import { getDefaultThemeByHour } from './utils';
 import {
   activateMochiPlus,
   equipAccessory,
@@ -63,6 +65,9 @@ interface ProactiveBannerState {
 }
 
 const DEV_MODE_STORAGE_KEY = 'mochi_dev_mode_v1';
+const LAST_VISIT_STORAGE_KEY = 'mochi_last_visit_at_v1';
+const MANUAL_THEME_STORAGE_KEY = 'mochi_manual_theme_v1';
+const SKIPPED_NICK_STORAGE_KEY = 'mochi_skipped_nick_state_v1'; // 'need_ask' | 'await_reply' | 'done'
 
 export const App: React.FC = () => {
   const [snapshot, setSnapshot] = useState<AppSnapshotDto>(() => bridge.getBootstrapState());
@@ -120,6 +125,7 @@ export const App: React.FC = () => {
   const [proactiveTargetAt, setProactiveTargetAt] = useState<number | null>(null);
   const [proactiveCountdown, setProactiveCountdown] = useState<number | null>(null);
   const [proactiveBanner, setProactiveBanner] = useState<ProactiveBannerState | null>(null);
+  const [whileAwayInfo, setWhileAwayInfo] = useState<WhileAwayInfo | null>(null);
 
   const pendingAfterSyncRef = useRef<(() => void) | null>(null);
   const syncFallbackTimerRef = useRef<number | null>(null);
@@ -216,6 +222,92 @@ export const App: React.FC = () => {
     const handle = window.setInterval(update, 300);
     return () => window.clearInterval(handle);
   }, [proactiveTargetAt]);
+
+  // Time-of-day default ambiance + ">2 hours away" welcome-back card (P2-4)
+  useEffect(() => {
+    if (snapshot.onboarded === false) return;
+
+    const checkVisitAndLighting = () => {
+      const now = Date.now();
+      try {
+        const manualTheme = localStorage.getItem(MANUAL_THEME_STORAGE_KEY);
+        if (!manualTheme) {
+          const auto = getDefaultThemeByHour();
+          if (snapshot.room.theme !== auto.theme && !snapshot.room.timer.active) {
+            bridge.interact({ type: 'theme', theme: auto.theme });
+          }
+        }
+
+        const params = new URLSearchParams(window.location.search);
+        const forceAway = params.get('away') === '1';
+        const rawLast = localStorage.getItem(LAST_VISIT_STORAGE_KEY);
+        const lastAt = rawLast ? parseInt(rawLast, 10) : 0;
+
+        if (forceAway) {
+          setWhileAwayInfo(pickWhileAwayStory(3));
+        } else if (lastAt > 0 && now - lastAt >= 2 * 3600 * 1000) {
+          const hrs = Math.max(2, Math.round((now - lastAt) / (3600 * 1000)));
+          setWhileAwayInfo(pickWhileAwayStory(hrs));
+        }
+        localStorage.setItem(LAST_VISIT_STORAGE_KEY, String(now));
+      } catch {
+        // ignore storage errors
+      }
+    };
+
+    checkVisitAndLighting();
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        checkVisitAndLighting();
+      }
+    };
+
+    let lastTouchWrite = Date.now();
+    const touchActiveVisit = () => {
+      const now = Date.now();
+      if (now - lastTouchWrite < 30_000) return;
+      lastTouchWrite = now;
+      try {
+        localStorage.setItem(LAST_VISIT_STORAGE_KEY, String(now));
+      } catch {
+        // ignore
+      }
+    };
+
+    const heartbeatId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        try {
+          localStorage.setItem(LAST_VISIT_STORAGE_KEY, String(Date.now()));
+        } catch {
+          // ignore
+        }
+      }
+    }, 60_000);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pointerdown', touchActiveVisit, { passive: true });
+    return () => {
+      window.clearInterval(heartbeatId);
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pointerdown', touchActiveVisit);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snapshot.onboarded]);
+
+  // Reviewer Fix #7: When user skipped onboarding ('朋友'), gently ask how to address them on first chat open
+  useEffect(() => {
+    if (!chatOpen || snapshot.onboarded === false) return;
+    try {
+      const st = localStorage.getItem(SKIPPED_NICK_STORAGE_KEY);
+      if (st === 'need_ask' && snapshot.persona.userNickname === '朋友') {
+        localStorage.setItem(SKIPPED_NICK_STORAGE_KEY, 'await_reply');
+        bridge.interact({ type: 'ask_nickname_if_skipped' });
+      }
+    } catch {
+      // ignore
+    }
+  }, [chatOpen, snapshot.onboarded, snapshot.persona.userNickname]);
 
   // Refresh permissions when returning from Android system settings
   useEffect(() => {
@@ -457,6 +549,17 @@ export const App: React.FC = () => {
     const res = bridge.completeOnboarding(payload);
     setEconomy(resetEconomy());
     setUnlockedGifts(['teddy_bear']);
+    try {
+      localStorage.removeItem(MANUAL_THEME_STORAGE_KEY);
+      localStorage.setItem(LAST_VISIT_STORAGE_KEY, String(Date.now()));
+      if ((payload.userNickname || '').trim() === '朋友' || !(payload.userNickname || '').trim()) {
+        localStorage.setItem(SKIPPED_NICK_STORAGE_KEY, 'need_ask');
+      } else {
+        localStorage.setItem(SKIPPED_NICK_STORAGE_KEY, 'done');
+      }
+    } catch {
+      // ignore
+    }
     if (res.snapshot) {
       setSnapshot(res.snapshot);
     } else if (bridge.isNative()) {
@@ -468,6 +571,12 @@ export const App: React.FC = () => {
     bridge.loadDemoArchive();
     setEconomy(loadDemoEconomy());
     setUnlockedGifts(['retro_console', 'teddy_bear']);
+    try {
+      localStorage.setItem(MANUAL_THEME_STORAGE_KEY, '1');
+      localStorage.setItem(SKIPPED_NICK_STORAGE_KEY, 'done');
+    } catch {
+      // ignore
+    }
     setSettingsOpen(false);
     if (bridge.isNative()) {
       setSnapshot(bridge.getBootstrapState());
@@ -478,6 +587,15 @@ export const App: React.FC = () => {
   const handleSendMessage = useCallback((text: string) => {
     const clean = text.trim();
     if (!clean) return;
+    try {
+      if (localStorage.getItem(SKIPPED_NICK_STORAGE_KEY) === 'await_reply') {
+        localStorage.setItem(SKIPPED_NICK_STORAGE_KEY, 'done');
+        bridge.interact({ type: 'reply_nickname', rawInput: clean });
+        return;
+      }
+    } catch {
+      // ignore
+    }
     bridge.sendMessage(clean, 'room');
   }, []);
 
@@ -795,7 +913,14 @@ export const App: React.FC = () => {
           unlockedGifts={[...new Set([...unlockedGifts, ...snapshot.room.placedGifts])]}
           onClose={() => setDressOpen(false)}
           onChangeOutfit={(outfit: OutfitId) => bridge.interact({ type: 'outfit', outfit })}
-          onChangeTheme={(theme: RoomTheme) => bridge.interact({ type: 'theme', theme })}
+          onChangeTheme={(theme: RoomTheme) => {
+            try {
+              localStorage.setItem(MANUAL_THEME_STORAGE_KEY, '1');
+            } catch {
+              // ignore
+            }
+            bridge.interact({ type: 'theme', theme });
+          }}
           onEquipAccessory={(slot, id) => {
             setEconomy((prev) => equipAccessory(prev, slot, id));
           }}
@@ -916,19 +1041,28 @@ export const App: React.FC = () => {
         {/* Warm Persona Sync Overlay */}
         <SoulSyncOverlay state={soulSync} />
 
-        {/* Live Voice Call */}
+        {/* "While You Were Away" Illustrated Welcome-Back Card (P2-4) */}
+        <WhileAwayCard
+          info={whileAwayInfo}
+          petName={snapshot.persona.name}
+          onDismiss={() => setWhileAwayInfo(null)}
+        />
+
+        {/* Face-to-Face Live Voice Call (P2-1) */}
         <VoiceCallModal
           open={voiceOpen}
           snapshot={snapshot}
           agentStatus={agentStatus}
           streamingText={streamingText}
+          equippedHeadwear={economy.equippedHeadwear}
+          equippedProp={economy.equippedProp}
           onClose={() => setVoiceOpen(false)}
           onSendVoiceText={(text) => {
             bridge.sendMessage(text, 'room');
           }}
         />
 
-        {/* Polaroid Keepsake Card Generator */}
+        {/* Polaroid Social Keepsake Creator (P2-2) */}
         <PolaroidModal
           open={polaroidOpen}
           snapshot={snapshot}
@@ -936,12 +1070,13 @@ export const App: React.FC = () => {
           onToast={pushToast}
         />
 
-        {/* Mochi Plus & Honey Drops Center */}
+        {/* Mochi Plus & Honey Drops Center (P2-3) */}
         <PlusModal
           open={plusOpen}
           honeyDrops={economy.honeyDrops}
           isPlus={economy.isPlus}
           checkedInToday={isCheckedInToday(economy)}
+          petName={snapshot.persona.name}
           onCheckIn={() => {
             const { next, gained } = performDailyCheckIn(economy);
             setEconomy(next);
@@ -958,6 +1093,7 @@ export const App: React.FC = () => {
               'success',
             );
           }}
+          onOpenDressingRoom={() => setDressOpen(true)}
           onClose={() => setPlusOpen(false)}
         />
 
