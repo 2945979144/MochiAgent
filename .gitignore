@@ -15,3 +15,7 @@ art_raw/
 *.jks
 *.apk
 *.aab
+gateway/.venv/
+gateway/.models/
+gateway/__pycache__/
+**/__pycache__/
