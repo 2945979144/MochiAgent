@@ -1,0 +1,112 @@
+{
+  "room": {
+    "width": 4.4,
+    "depth": 3.8,
+    "wallHeight": 2.65,
+    "wallThickness": 0.14,
+    "floorY": 0.0,
+    "windowOpening": {
+      "wallZ": -1.90,
+      "minX": -0.30,
+      "maxX": 1.40,
+      "sillY": 0.58,
+      "topY": 2.22,
+      "sillInnerZ": -1.72
+    },
+    "deskLampLightPos": [-1.88, 0.92, 0.62],
+    "starLampLightPos": [-2.02, 1.62, 1.36]
+  },
+  "character": {
+    "standingHeight": 0.96,
+    "walkSpeedMps": 0.95,
+    "animations": [
+      "Idle",
+      "Walk",
+      "Sit_Write",
+      "Sit_Cushion",
+      "Lean_Window",
+      "Sleep_Bed",
+      "Wave_Happy",
+      "Eat_Snack"
+    ]
+  },
+  "anchors": {
+    "center": {
+      "id": "center",
+      "label": "地毯中央",
+      "activityLabel": "在房间里陪着你",
+      "approachPos": [0.12, 0.0, 0.22],
+      "interactPos": [0.12, 0.0, 0.22],
+      "interactYaw": 0.0,
+      "animation": "Idle",
+      "cameraFocus": [0.12, 0.56, 0.22]
+    },
+    "desk": {
+      "id": "desk",
+      "label": "暖光书桌",
+      "activityLabel": "坐在书桌前写手账",
+      "approachPos": [-0.74, 0.0, 1.00],
+      "interactPos": [-1.18, 0.34, 1.00],
+      "interactYaw": -1.5708,
+      "animation": "Sit_Write",
+      "seatHeight": 0.34,
+      "deskHeight": 0.62,
+      "cameraFocus": [-1.45, 0.64, 1.00]
+    },
+    "bed": {
+      "id": "bed",
+      "label": "软绵小床",
+      "activityLabel": "窝在小床上安静睡觉",
+      "approachPos": [-0.64, 0.0, -0.85],
+      "interactPos": [-1.48, 0.39, -0.98],
+      "interactYaw": 0.0,
+      "animation": "Sleep_Bed",
+      "mattressHeight": 0.39,
+      "pillowZ": -1.52,
+      "cameraFocus": [-1.48, 0.48, -0.92]
+    },
+    "window": {
+      "id": "window",
+      "label": "落地窗台",
+      "activityLabel": "趴在窗边看风景",
+      "approachPos": [0.55, 0.0, -1.18],
+      "interactPos": [0.55, 0.0, -1.42],
+      "interactYaw": 3.14159,
+      "animation": "Lean_Window",
+      "sillHeight": 0.58,
+      "cameraFocus": [0.55, 0.85, -1.60]
+    },
+    "cushion": {
+      "id": "cushion",
+      "label": "懒人坐垫",
+      "activityLabel": "坐在软垫上晃脚歇息",
+      "approachPos": [0.32, 0.0, 0.52],
+      "interactPos": [0.74, 0.12, 0.52],
+      "interactYaw": -0.35,
+      "animation": "Sit_Cushion",
+      "seatHeight": 0.12,
+      "cameraFocus": [0.68, 0.45, 0.52]
+    },
+    "wardrobe": {
+      "id": "wardrobe",
+      "label": "木质衣柜",
+      "activityLabel": "在衣柜前挑新衣服",
+      "approachPos": [1.26, 0.0, -1.24],
+      "interactPos": [1.28, 0.0, -1.28],
+      "interactYaw": -0.55,
+      "animation": "Wave_Happy",
+      "cameraFocus": [1.62, 0.88, -1.42]
+    }
+  },
+  "obstacles": [
+    { "name": "bed", "minX": -2.15, "maxX": -0.84, "minZ": -1.88, "maxZ": 0.08 },
+    { "name": "desk", "minX": -2.18, "maxX": -1.36, "minZ": 0.40, "maxZ": 1.60 },
+    { "name": "wardrobe", "minX": 1.48, "maxX": 2.18, "minZ": -1.88, "maxZ": -1.00 }
+  ],
+  "giftAnchors": {
+    "teddy_bear": { "pos": [-1.82, 0.42, -1.55], "rotY": 0.55, "scale": 0.34 },
+    "lop_bunny": { "pos": [-1.12, 0.41, -1.58], "rotY": -0.35, "scale": 0.34 },
+    "retro_console": { "pos": [-1.72, 0.63, 1.32], "rotY": 0.42, "scale": 0.24 },
+    "star_lamp": { "pos": [-2.02, 1.50, 1.36], "rotY": 1.57, "scale": 0.28 }
+  }
+}

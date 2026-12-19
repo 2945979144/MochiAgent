@@ -19,3 +19,6 @@ gateway/.venv/
 gateway/.models/
 gateway/__pycache__/
 **/__pycache__/
+tools/pipeline_3d/raw/
+tools/pipeline_3d/renders/
+tools/pipeline_3d/env_textures/
