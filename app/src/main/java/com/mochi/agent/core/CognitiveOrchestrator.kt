@@ -1,5 +1,9 @@
 package com.mochi.agent.core
 
+import com.mochi.agent.gateway.ModelGateway
+import com.mochi.agent.gateway.llm.ChatLlmProvider
+import com.mochi.agent.gateway.llm.LlmRequest
+import com.mochi.agent.gateway.llm.LlmTurnHint
 import com.mochi.agent.model.*
 import kotlinx.coroutines.*
 import org.json.JSONArray
@@ -15,21 +19,17 @@ import java.util.UUID
 class CognitiveOrchestrator(
     private val repo: MemoryRepository,
     private val toolRegistry: ToolRegistry,
-    private val deepSeek: DeepSeekProvider,
-    private val demo: ScriptedDemoProvider,
+    private val gateway: ModelGateway,
     private val readForegroundApp: () -> Pair<String, Int>,
     private val onProactiveDeliver: (eval: ProactiveEvalDto, message: MessageDto) -> Unit
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var scheduledProactiveJob: Job? = null
+    private val deepSeek get() = gateway.deepSeekLlm
+    private val demo get() = gateway.demoLlm
 
-    private fun chooseProvider(settings: SettingsDto): LlmProvider {
-        return when (settings.mode) {
-            "demo" -> demo
-            "live" -> if (settings.apiKey.isNotBlank()) deepSeek else demo
-            else -> if (settings.apiKey.isNotBlank()) deepSeek else demo
-        }
-    }
+    private fun chooseProvider(settings: SettingsDto): ChatLlmProvider =
+        gateway.selectChatLlm(settings)
 
     fun handleUserMessage(text: String, source: String): String {
         val clean = text.trim()

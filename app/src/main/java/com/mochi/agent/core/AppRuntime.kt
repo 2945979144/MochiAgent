@@ -6,6 +6,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.mochi.agent.gateway.ModelGateway
 import com.mochi.agent.model.*
 import kotlinx.coroutines.*
 import org.json.JSONObject
@@ -18,8 +19,7 @@ import java.util.UUID
 class AppRuntime private constructor(val appContext: Context) {
     val repo = MemoryRepository(appContext)
     val perceptor = UsageStatsPerceptor(appContext)
-    private val deepSeek = DeepSeekProvider()
-    private val demo = ScriptedDemoProvider()
+    val modelGateway = ModelGateway(appContext)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private var timerJob: Job? = null
 
@@ -37,8 +37,7 @@ class AppRuntime private constructor(val appContext: Context) {
     val orchestrator: CognitiveOrchestrator = CognitiveOrchestrator(
         repo = repo,
         toolRegistry = toolRegistry,
-        deepSeek = deepSeek,
-        demo = demo,
+        gateway = modelGateway,
         readForegroundApp = {
             if (!repo.getSettings().enableUsageStats) return@CognitiveOrchestrator "" to 0
             val pair = perceptor.readCurrentForegroundApp()

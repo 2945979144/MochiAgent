@@ -14,11 +14,6 @@ import android.os.Vibrator
 import android.os.VibratorManager
 import android.provider.MediaStore
 import android.provider.Settings
-import android.speech.RecognitionListener
-import android.speech.RecognizerIntent
-import android.speech.SpeechRecognizer
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.webkit.*
@@ -34,8 +29,6 @@ import com.mochi.agent.core.AppRuntime
 import com.mochi.agent.overlay.PetOverlayService
 import org.json.JSONObject
 import java.io.File
-import java.util.Locale
-import java.util.UUID
 
 class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
@@ -49,12 +42,8 @@ class MainActivity : AppCompatActivity() {
     // WebView WebRTC permission request state
     private var pendingWebPermissionRequest: PermissionRequest? = null
 
-    // Native SpeechRecognizer & TextToSpeech state
-    private var speechRecognizer: SpeechRecognizer? = null
+    // Native audio permission gate for ModelGateway ASR
     private var pendingStartSpeechAfterPerm = false
-    private var tts: TextToSpeech? = null
-    private var ttsReady = false
-    private var pendingTtsQueue: Triple<String, Float, Float>? = null
 
     private val notifLauncher = registerForActivityResult(ActivityResultContracts.RequestPermission()) { _ ->
         pushSnapshot()
@@ -123,7 +112,6 @@ class MainActivity : AppCompatActivity() {
         window.navigationBarColor = Color.parseColor("#FFF8F0")
 
         runtime = AppRuntime.get(this)
-        initNativeTts()
 
         val assetLoader = WebViewAssetLoader.Builder()
             .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
@@ -261,51 +249,12 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         unsubscribeBus?.invoke()
         unsubscribeBus = null
-        runCatching {
-            speechRecognizer?.destroy()
-            speechRecognizer = null
-        }
-        runCatching {
-            tts?.stop()
-            tts?.shutdown()
-            tts = null
-        }
+        runtime.modelGateway.stopListening()
+        runtime.modelGateway.stopSpeaking()
         super.onDestroy()
     }
 
-    private fun initNativeTts() {
-        runCatching {
-            tts = TextToSpeech(this) { status ->
-                if (status == TextToSpeech.SUCCESS) {
-                    val res = tts?.setLanguage(Locale.SIMPLIFIED_CHINESE)
-                    ttsReady = res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED
-                    tts?.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                        override fun onStart(utteranceId: String?) {
-                            AgentEventBus.emit("native_tts", mapOf("state" to "start"))
-                        }
-
-                        override fun onDone(utteranceId: String?) {
-                            AgentEventBus.emit("native_tts", mapOf("state" to "done"))
-                        }
-
-                        @Deprecated("Deprecated in Java")
-                        override fun onError(utteranceId: String?) {
-                            AgentEventBus.emit("native_tts", mapOf("state" to "error"))
-                        }
-                    })
-                    val queued = pendingTtsQueue
-                    pendingTtsQueue = null
-                    if (ttsReady && queued != null) {
-                        speakNativeTts(queued.first, queued.second, queued.third)
-                    }
-                }
-            }
-        }
-    }
-
-    fun isNativeVoiceRecognitionAvailable(): Boolean {
-        return runCatching { SpeechRecognizer.isRecognitionAvailable(this) }.getOrDefault(false)
-    }
+    fun isNativeVoiceRecognitionAvailable(): Boolean = runtime.modelGateway.isAsrAvailable()
 
     fun startNativeVoiceListening() {
         runOnUiThread {
@@ -320,94 +269,51 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun startNativeSpeechInternal() {
-        if (!isNativeVoiceRecognitionAvailable()) {
-            AgentEventBus.emit("native_speech", mapOf("state" to "error", "error" to "not_available"))
-            return
-        }
-        runCatching {
-            speechRecognizer?.cancel()
-            speechRecognizer?.destroy()
-        }
-        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(this) }.getOrNull()
-        if (recognizer == null) {
-            AgentEventBus.emit("native_speech", mapOf("state" to "error", "error" to "init_failed"))
-            return
-        }
-        speechRecognizer = recognizer
-        recognizer.setRecognitionListener(object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) {
+        val settings = runtime.repo.resolveEffectiveSettings()
+        runtime.modelGateway.startListening(
+            settings = settings,
+            onReady = {
                 AgentEventBus.emit("native_speech", mapOf("state" to "listening"))
+            },
+            onPartial = { partial ->
+                AgentEventBus.emit("native_speech", mapOf("state" to "partial", "text" to partial))
+            },
+            onFinal = { res ->
+                AgentEventBus.emit(
+                    "native_speech",
+                    mapOf(
+                        "state" to "final",
+                        "text" to res.text,
+                        "emotion" to res.emotion,
+                        "provider" to res.provider,
+                        "latencyMs" to res.latencyMs
+                    )
+                )
+            },
+            onError = { errCode ->
+                AgentEventBus.emit("native_speech", mapOf("state" to "error", "error" to errCode))
             }
-
-            override fun onBeginningOfSpeech() {}
-            override fun onRmsChanged(rmsdB: Float) {}
-            override fun onBufferReceived(buffer: ByteArray?) {}
-            override fun onEndOfSpeech() {}
-
-            override fun onPartialResults(partialResults: Bundle?) {
-                val list = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = list?.firstOrNull()?.trim().orEmpty()
-                if (text.isNotEmpty()) {
-                    AgentEventBus.emit("native_speech", mapOf("state" to "partial", "text" to text))
-                }
-            }
-
-            override fun onResults(results: Bundle?) {
-                val list = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                val text = list?.firstOrNull()?.trim().orEmpty()
-                AgentEventBus.emit("native_speech", mapOf("state" to "final", "text" to text))
-            }
-
-            override fun onError(error: Int) {
-                val code = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH, SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "no-speech"
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "permission_denied"
-                    else -> "error_$error"
-                }
-                AgentEventBus.emit("native_speech", mapOf("state" to "error", "error" to code))
-            }
-
-            override fun onEvent(eventType: Int, params: Bundle?) {}
-        })
-
-        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "zh-CN")
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
-        }
-        runCatching {
-            recognizer.startListening(intent)
-        }.onFailure {
-            AgentEventBus.emit("native_speech", mapOf("state" to "error", "error" to "start_failed"))
-        }
+        )
     }
 
     fun stopNativeVoiceListening() {
-        runOnUiThread {
-            runCatching { speechRecognizer?.stopListening() }
-        }
+        runtime.modelGateway.stopListening()
     }
 
-    fun speakNativeTts(text: String, pitch: Float, rate: Float): Boolean {
-        val clean = text.trim()
-        if (clean.isEmpty()) return false
-        if (!ttsReady) {
-            pendingTtsQueue = Triple(clean, pitch, rate)
-            return true
-        }
-        return runCatching {
-            tts?.setPitch(pitch.coerceIn(0.6f, 1.8f))
-            tts?.setSpeechRate(rate.coerceIn(0.6f, 1.6f))
-            val uid = "mochi_tts_${UUID.randomUUID().toString().take(8)}"
-            val code = tts?.speak(clean, TextToSpeech.QUEUE_FLUSH, null, uid)
-            code == TextToSpeech.SUCCESS
-        }.getOrDefault(false)
+    fun speakNativeTts(text: String, @Suppress("UNUSED_PARAMETER") pitch: Float, rate: Float): Boolean {
+        val settings = runtime.repo.resolveEffectiveSettings()
+        return runtime.modelGateway.speak(
+            text = text,
+            speed = rate,
+            settings = settings,
+            onStart = { AgentEventBus.emit("native_tts", mapOf("state" to "start")) },
+            onDone = { AgentEventBus.emit("native_tts", mapOf("state" to "done")) },
+            onError = { AgentEventBus.emit("native_tts", mapOf("state" to "error")) }
+        )
     }
 
     fun stopNativeTts() {
-        pendingTtsQueue = null
-        runCatching { tts?.stop() }
+        runtime.modelGateway.stopSpeaking()
     }
 
     fun performGentleHaptic(kind: String) {

@@ -232,7 +232,11 @@ data class SettingsDto(
     val quietStartHour: Int = 1,
     val quietEndHour: Int = 7,
     val proactiveThreshold: Double = 0.56,
-    val proactiveCooldownMin: Int = 25
+    val proactiveCooldownMin: Int = 25,
+    val gatewayUrl: String = "http://10.0.2.2:8787",
+    val ttsProvider: String = "kokoro-v1.1",
+    val ttsVoice: String = "zf_001",
+    val asrProvider: String = "sense-voice"
 )
 
 data class ProactiveStatusDto(
