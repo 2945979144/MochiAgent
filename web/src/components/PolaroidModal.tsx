@@ -782,20 +782,20 @@ export const PolaroidModal: React.FC<PolaroidModalProps> = ({
         </div>
       </header>
 
-      {/* Center Stage: ~82% Screen-Width Polaroid Card */}
-      <main className="hide-scrollbar relative z-10 flex flex-1 items-center justify-center overflow-y-auto px-4 py-1">
-        <div className="relative w-[82%] max-w-[320px] rounded-[20px] shadow-[0_20px_48px_rgba(74,42,22,0.18)] transition-transform duration-200">
+      {/* Center Stage: ~88% Screen-Width Polaroid Card Vertically Centered */}
+      <main className="hide-scrollbar relative z-10 flex flex-1 items-center justify-center overflow-y-auto px-3 py-1">
+        <div className="relative my-auto w-[88%] max-w-[344px] rounded-[22px] shadow-[0_22px_50px_rgba(74,42,22,0.18)] transition-transform duration-200">
           <canvas
             ref={canvasRef}
             width={CANVAS_W}
             height={CANVAS_H}
-            className="block h-auto w-full rounded-[20px] border border-[#EAD9C4]"
+            className="block h-auto w-full rounded-[22px] border border-[#EAD9C4]"
           />
         </div>
       </main>
 
       {/* Bottom 3-Step Creation Studio Sheet (1. 姿势 -> 2. 相框贴纸 -> 3. 手写配文 + 快门) */}
-      <section className="relative z-20 shrink-0 rounded-t-[28px] border-t border-white/95 bg-[#FFFDF9]/96 px-4 pb-[max(env(safe-area-inset-bottom),16px)] pt-3 shadow-[0_-12px_36px_rgba(62,38,28,0.10)] backdrop-blur-xl">
+      <section className="relative z-20 shrink-0 rounded-t-[28px] border-t border-white/95 bg-[#FFFDF9]/95 px-4 pb-[max(env(safe-area-inset-bottom),14px)] pt-2.5 shadow-[0_-12px_36px_rgba(62,38,28,0.10)] backdrop-blur-xl">
         {/* 3-Step Tabs */}
         <div className="mb-2.5 grid grid-cols-3 gap-1 rounded-2xl border border-[#EADACA] bg-[#F6ECDF] p-1">
           {[

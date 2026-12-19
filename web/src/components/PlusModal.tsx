@@ -211,6 +211,15 @@ export const PlusModal: React.FC<PlusModalProps> = ({
               </div>
             </button>
 
+            {/* Grounded Elliptical Contact Shadow Under Hero Mochi */}
+            <div
+              aria-hidden="true"
+              className="pointer-events-none relative z-[5] -mt-2.5 flex flex-col items-center"
+            >
+              <div className="h-3.5 w-28 rounded-full bg-[#3A1F10]/25 blur-[4px]" />
+              <div className="-mt-2.5 h-2 w-16 rounded-full bg-[#241107]/28 blur-[2px]" />
+            </div>
+
             <span className="absolute left-4 top-3.5 z-20 inline-flex items-center gap-1 rounded-full border border-white/85 bg-[#FFF8F0]/90 px-3 py-1 text-[11.5px] font-bold text-[#8A4F12] shadow-sm backdrop-blur-md">
               <Crown className="h-3.5 w-3.5 text-[#ED8D2B]" />
               <span>{petName}长久陪伴礼遇</span>
@@ -271,12 +280,12 @@ export const PlusModal: React.FC<PlusModalProps> = ({
                 {/* Benefit 1: 她会记得你们的一整年 */}
                 <div className="rounded-2xl border border-[#EFE2D2] bg-[#FFF9F2] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFEED6] text-[#D67518]">
                         <HeartHandshake className="h-4 w-4" />
                       </span>
-                      <div>
-                        <div className="text-[14px] font-semibold text-[#3E261C]">
+                      <div className="min-w-0">
+                        <div className="whitespace-nowrap text-[13.5px] font-semibold text-[#3E261C]">
                           她会记得你们的一整年
                         </div>
                         <div className="text-[11.5px] text-[#7B5443]">
@@ -290,7 +299,7 @@ export const PlusModal: React.FC<PlusModalProps> = ({
                       className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#EAD4B8] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#8A4F12] shadow-sm transition hover:border-[#F6A94B] active:scale-95"
                     >
                       <BookOpen className="h-3 w-3 text-[#ED8D2B]" />
-                      <span>翻看预览</span>
+                      <span>预览</span>
                     </button>
                   </div>
                   {activePreview === 'memory' && (
@@ -303,12 +312,12 @@ export const PlusModal: React.FC<PlusModalProps> = ({
                 {/* Benefit 2: 专属声音，想听就打给她 */}
                 <div className="rounded-2xl border border-[#EFE2D2] bg-[#FFF9F2] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFEED6] text-[#D67518]">
                         <Volume2 className="h-4 w-4" />
                       </span>
-                      <div>
-                        <div className="text-[14px] font-semibold text-[#3E261C]">
+                      <div className="min-w-0">
+                        <div className="whitespace-nowrap text-[13.5px] font-semibold text-[#3E261C]">
                           专属声音，想听就打给她
                         </div>
                         <div className="text-[11.5px] text-[#7B5443]">
@@ -326,7 +335,7 @@ export const PlusModal: React.FC<PlusModalProps> = ({
                       }`}
                     >
                       <Volume2 className={`h-3 w-3 text-[#ED8D2B] ${voicePlaying ? 'animate-pulse' : ''}`} />
-                      <span>{voicePlaying ? '正在轻声说…' : '试听声音'}</span>
+                      <span>{voicePlaying ? '朗读' : '试听'}</span>
                     </button>
                   </div>
                   {activePreview === 'voice' && (
@@ -346,12 +355,12 @@ export const PlusModal: React.FC<PlusModalProps> = ({
                 {/* Benefit 3: 每个季节的限定衣橱 */}
                 <div className="rounded-2xl border border-[#EFE2D2] bg-[#FFF9F2] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFEED6] text-[#D67518]">
                         <Shirt className="h-4 w-4" />
                       </span>
-                      <div>
-                        <div className="text-[14px] font-semibold text-[#3E261C]">
+                      <div className="min-w-0">
+                        <div className="whitespace-nowrap text-[13.5px] font-semibold text-[#3E261C]">
                           每个季节的限定衣橱
                         </div>
                         <div className="text-[11.5px] text-[#7B5443]">
@@ -365,7 +374,7 @@ export const PlusModal: React.FC<PlusModalProps> = ({
                       className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#EAD4B8] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#8A4F12] shadow-sm transition hover:border-[#F6A94B] active:scale-95"
                     >
                       <Sparkles className="h-3 w-3 text-[#ED8D2B]" />
-                      <span>试穿服装</span>
+                      <span>试穿</span>
                     </button>
                   </div>
                   {activePreview === 'wardrobe' && (
@@ -390,12 +399,12 @@ export const PlusModal: React.FC<PlusModalProps> = ({
                 {/* Benefit 4: 更懂你的深夜长谈 */}
                 <div className="rounded-2xl border border-[#EFE2D2] bg-[#FFF9F2] p-3">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFEED6] text-[#D67518]">
                         <MessageCircleHeart className="h-4 w-4" />
                       </span>
-                      <div>
-                        <div className="text-[14px] font-semibold text-[#3E261C]">
+                      <div className="min-w-0">
+                        <div className="whitespace-nowrap text-[13.5px] font-semibold text-[#3E261C]">
                           更懂你的深夜长谈
                         </div>
                         <div className="text-[11.5px] text-[#7B5443]">
@@ -408,7 +417,8 @@ export const PlusModal: React.FC<PlusModalProps> = ({
                       onClick={() => handleToggleSimplePreview('nightchat')}
                       className="inline-flex shrink-0 items-center gap-1 rounded-full border border-[#EAD4B8] bg-white px-2.5 py-1 text-[11.5px] font-semibold text-[#8A4F12] shadow-sm transition hover:border-[#F6A94B] active:scale-95"
                     >
-                      <span>看看对话</span>
+                      <MessageCircleHeart className="h-3 w-3 text-[#ED8D2B]" />
+                      <span>对话</span>
                     </button>
                   </div>
                   {activePreview === 'nightchat' && (
@@ -457,7 +467,7 @@ export const PlusModal: React.FC<PlusModalProps> = ({
                     }`}
                   >
                     <span className="rounded-full bg-[#ED8D2B] px-2 py-0.5 text-[11px] font-semibold text-white">
-                      送 300 🍯 · 更划算
+                      送 300 🍯 · 超值
                     </span>
                     <div className="mt-2 text-[13.5px] font-semibold text-[#3E261C]">陪你一整年</div>
                     <div className="mt-0.5 flex items-baseline gap-1">

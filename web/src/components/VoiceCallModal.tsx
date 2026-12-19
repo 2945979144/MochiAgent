@@ -641,8 +641,8 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
             />
           )}
 
-          {/* Close-up Character Figure (~58-60% of 844px = ~480px tall, gently anchored into lower-third subtitle card) */}
-          <div className={`relative z-10 h-[468px] w-[352px] translate-y-6 ${characterMotionClass}`}>
+          {/* Close-up Character Figure (~56% of Screen Height, Grounded on Warm Stage Halo) */}
+          <div className={`relative z-10 h-[438px] w-[336px] ${characterMotionClass}`}>
             {prevSprite && (
               <img
                 src={prevSprite}
@@ -660,22 +660,28 @@ export const VoiceCallModal: React.FC<VoiceCallModalProps> = ({
             />
             <MochiAccessoryLayer headwear={equippedHeadwear} prop={equippedProp} />
           </div>
+
+          {/* Ground Halo Ring + Soft Elliptical Contact Shadow Under Her Feet */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none relative z-[5] -mt-5 flex flex-col items-center"
+          >
+            <div
+              className="h-11 w-[236px] rounded-[50%] border border-white/75 shadow-[0_0_24px_rgba(255,220,156,0.45)]"
+              style={{
+                background:
+                  'radial-gradient(ellipse at center, rgba(255,248,232,0.72) 0%, rgba(248,196,124,0.28) 58%, rgba(255,248,240,0) 82%)',
+              }}
+            />
+            <div className="-mt-8 h-4 w-36 rounded-full bg-[#3A1F10]/30 blur-[5px]" />
+          </div>
         </div>
       </main>
 
-      {/* Lower One-Third: Warm Cream Subtitle Card + Whisper Prompts + Tactile Mic Control */}
-      <footer className="relative z-20 flex flex-col items-center bg-gradient-to-t from-[#FFF8F0] via-[#FFF8F0]/94 to-transparent px-4 pb-[max(env(safe-area-inset-bottom),20px)] pt-5">
-        {/* Grounding Shadow Under Close-Up Figure */}
-        <div
-          aria-hidden="true"
-          className="pointer-events-none mb-2 h-3.5 w-44 rounded-full bg-[#5D3C2E]/18 blur-[5px]"
-        />
-
-        {/* Lower-Third Subtitle Card */}
-        <div className="w-full max-w-[358px] rounded-[24px] border border-white/95 bg-[#FFFDF9]/94 px-4 py-3 text-center shadow-[0_12px_32px_rgba(52,28,14,0.12)] backdrop-blur-xl">
-          <div className="mb-1 inline-flex items-center gap-1.5 rounded-full bg-[#FFF3E2] px-2.5 py-0.5 text-[11px] font-semibold text-[#9A5B25]">
-            <span>{activeCaption.speaker === 'user' ? '你说' : stateHint}</span>
-          </div>
+      {/* Lower One-Third: Clean Warm Cream Subtitle Card + Whisper Prompts + Tactile Mic Control */}
+      <footer className="relative z-20 flex flex-col items-center bg-gradient-to-t from-[#FFF8F0] via-[#FFF8F0]/92 to-transparent px-4 pb-[max(env(safe-area-inset-bottom),18px)] pt-3">
+        {/* Lower-Third Subtitle Card (Clean & Minimal — No Redundant Status Badge) */}
+        <div className="w-full max-w-[358px] rounded-[24px] border border-white/95 bg-[#FFFDF9]/92 px-4 py-3.5 text-center shadow-[0_12px_32px_rgba(52,28,14,0.12)] backdrop-blur-xl">
           <p className="font-round line-clamp-3 text-[15px] font-medium leading-[1.6] text-[#3E261C]">
             {activeCaption.text}
           </p>

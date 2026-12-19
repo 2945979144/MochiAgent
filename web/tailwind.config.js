@@ -3,6 +3,9 @@ export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
     extend: {
+      opacity: Object.fromEntries(
+        Array.from({ length: 101 }, (_, i) => [String(i), String(Number((i / 100).toFixed(2)))]),
+      ),
       fontFamily: {
         sans: ['"PingFang SC"', '"Hiragino Sans GB"', '"Microsoft YaHei UI"', 'system-ui', 'sans-serif'],
         round: ['"STYuanti-SC-Regular"', '"Hiragino Maru Gothic ProN"', '"PingFang SC"', '"Microsoft YaHei UI"', 'system-ui', 'sans-serif'],

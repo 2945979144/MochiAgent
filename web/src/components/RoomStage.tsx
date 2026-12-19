@@ -1219,20 +1219,20 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 </div>
               </div>
 
-              {/* Dual-Layer Grounded Elliptical Contact Shadow (Stays Softly Grounded During Co-Frame Chat Too!) */}
+              {/* Dual-Layer Grounded Elliptical Contact Shadow (Grounded on Home & Co-Frame Chat) */}
               <div
-                className={`pointer-events-none relative -mt-5 flex flex-col items-center transition-all duration-300 ${
-                  chatOpen ? 'scale-x-95 opacity-75' : 'opacity-100'
+                className={`pointer-events-none relative -mt-3.5 flex flex-col items-center transition-all duration-300 ${
+                  chatOpen ? 'scale-x-95 opacity-80' : 'opacity-100'
                 }`}
                 aria-hidden="true"
               >
                 <div
-                  className={`h-6 w-40 rounded-full bg-[#3A1F10]/38 blur-[7px] transition-all duration-300 ${
+                  className={`h-5 w-44 rounded-full bg-[#3A1F10]/30 blur-[6px] transition-all duration-300 ${
                     bouncing || chewing ? 'scale-x-125 scale-y-90 opacity-45' : 'animate-shadow-breathe'
                   }`}
                 />
                 <div
-                  className={`-mt-4 h-3 w-24 rounded-full bg-[#241107]/42 blur-[3px] transition-transform duration-300 ${
+                  className={`-mt-3.5 h-2.5 w-28 rounded-full bg-[#241107]/35 blur-[3px] transition-transform duration-300 ${
                     bouncing || chewing ? 'scale-x-125' : ''
                   }`}
                 />
@@ -1357,7 +1357,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
             : 'translate-y-0 opacity-100'
         }`}
       >
-        <div className="mx-3.5 mb-[max(env(safe-area-inset-bottom),14px)] flex items-center gap-1.5 rounded-[28px] border border-white/80 bg-[#FFF8F0]/92 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_18px_42px_rgba(40,20,10,0.22)] backdrop-blur-2xl">
+        <div className="mx-3.5 mb-[max(env(safe-area-inset-bottom),14px)] flex items-center gap-1.5 rounded-[28px] border border-white/90 bg-[#FFF8F0]/86 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_16px_38px_rgba(52,28,14,0.18)] backdrop-blur-2xl">
           {/* Button #3 of 6: Hand-Drawn Voice Call Illustration Icon */}
           <button
             type="button"
@@ -1402,12 +1402,12 @@ export const RoomStage: React.FC<RoomStageProps> = ({
               <circle cx="12" cy="11.5" r="1" fill="#8C5A3C" />
               <circle cx="14.4" cy="11.5" r="1" fill="#8C5A3C" />
             </svg>
-            <span className="truncate text-[14px] font-medium text-[#5D3C2E]/85">
+            <span className="truncate text-[14px] font-semibold text-[#4A2F23]">
               和{persona.name}聊聊今天…
             </span>
           </button>
 
-          <span className="h-5 w-px shrink-0 bg-[#3E261C]/10" aria-hidden="true" />
+          <span className="h-5 w-px shrink-0 bg-[#4A2F23]/15" aria-hidden="true" />
 
           {/* Right Cluster: 互动 (#5) & 手账 (#6) with Custom Hand-Drawn Illustration Icons */}
           <div className="flex shrink-0 items-center gap-1 pr-1">
@@ -1430,7 +1430,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                   strokeLinejoin="round"
                 />
               </svg>
-              <span className="mt-0.5 text-[11px] font-medium leading-none text-[#5D3C2E]">互动</span>
+              <span className="mt-0.5 text-[11px] font-semibold leading-none text-[#4A2F23]">互动</span>
             </button>
 
             {/* Button #6 of 6: 手账 */}
@@ -1468,7 +1468,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                   />
                 )}
               </div>
-              <span className="mt-0.5 text-[11px] font-medium leading-none text-[#5D3C2E]">手账</span>
+              <span className="mt-0.5 text-[11px] font-semibold leading-none text-[#4A2F23]">手账</span>
             </button>
           </div>
         </div>
