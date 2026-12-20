@@ -14,11 +14,18 @@
       "sillInnerZ": -1.72
     },
     "deskLampLightPos": [-1.88, 0.92, 0.62],
+    "pcMonitorLightPos": [1.72, 0.92, 0.55],
+    "ceilingLightPos": [0.0, 2.48, 0.0],
     "starLampLightPos": [-2.02, 1.62, 1.36]
   },
   "character": {
     "standingHeight": 0.96,
-    "walkSpeedMps": 0.95,
+    "walkSpeedMps": 1.38,
+    "morphTargets": [
+      "cheek_puff",
+      "mouth_open",
+      "ear_droop"
+    ],
     "animations": [
       "Idle",
       "Walk",
@@ -27,7 +34,8 @@
       "Lean_Window",
       "Sleep_Bed",
       "Wave_Happy",
-      "Eat_Snack"
+      "Eat_Snack",
+      "Sit_PC_Game"
     ]
   },
   "anchors": {
@@ -35,11 +43,11 @@
       "id": "center",
       "label": "地毯中央",
       "activityLabel": "在房间里陪着你",
-      "approachPos": [0.12, 0.0, 0.22],
-      "interactPos": [0.12, 0.0, 0.22],
+      "approachPos": [0.05, 0.0, 0.18],
+      "interactPos": [0.05, 0.0, 0.18],
       "interactYaw": 0.0,
       "animation": "Idle",
-      "cameraFocus": [0.12, 0.56, 0.22]
+      "cameraFocus": [0.05, 0.56, 0.18]
     },
     "desk": {
       "id": "desk",
@@ -51,57 +59,72 @@
       "animation": "Sit_Write",
       "seatHeight": 0.34,
       "deskHeight": 0.62,
-      "cameraFocus": [-1.45, 0.64, 1.00]
+      "cameraFocus": [-1.35, 0.64, 1.00]
+    },
+    "pc_desk": {
+      "id": "pc_desk",
+      "label": "电竞电脑桌",
+      "activityLabel": "戴着猫耳耳机认真打游戏",
+      "approachPos": [0.68, 0.0, 0.55],
+      "interactPos": [1.22, 0.36, 0.55],
+      "interactYaw": 1.5708,
+      "animation": "Sit_PC_Game",
+      "seatHeight": 0.36,
+      "deskHeight": 0.64,
+      "cameraFocus": [1.38, 0.68, 0.55]
     },
     "bed": {
       "id": "bed",
       "label": "软绵小床",
-      "activityLabel": "窝在小床上安静睡觉",
-      "approachPos": [-0.64, 0.0, -0.85],
-      "interactPos": [-1.48, 0.39, -0.98],
+      "activityLabel": "钻进软乎乎的被窝睡着啦",
+      "approachPos": [-0.48, 0.0, -0.82],
+      "interactPos": [-1.48, 0.39, -0.93],
       "interactYaw": 0.0,
       "animation": "Sleep_Bed",
       "mattressHeight": 0.39,
       "pillowZ": -1.52,
-      "cameraFocus": [-1.48, 0.48, -0.92]
+      "cameraFocus": [-1.38, 0.52, -0.98]
     },
     "window": {
       "id": "window",
       "label": "落地窗台",
-      "activityLabel": "趴在窗边看风景",
+      "activityLabel": "趴在窗边看外面的风景",
       "approachPos": [0.55, 0.0, -1.18],
-      "interactPos": [0.55, 0.0, -1.42],
+      "interactPos": [0.55, 0.0, -1.50],
       "interactYaw": 3.14159,
       "animation": "Lean_Window",
       "sillHeight": 0.58,
-      "cameraFocus": [0.55, 0.85, -1.60]
+      "cameraFocus": [0.55, 0.88, -1.60]
     },
     "cushion": {
       "id": "cushion",
       "label": "懒人坐垫",
-      "activityLabel": "坐在软垫上晃脚歇息",
-      "approachPos": [0.32, 0.0, 0.52],
-      "interactPos": [0.74, 0.12, 0.52],
-      "interactYaw": -0.35,
+      "activityLabel": "坐在软垫上晃脚放空",
+      "approachPos": [0.12, 0.0, 0.48],
+      "interactPos": [0.36, 0.12, 0.52],
+      "interactYaw": -0.25,
       "animation": "Sit_Cushion",
       "seatHeight": 0.12,
-      "cameraFocus": [0.68, 0.45, 0.52]
+      "cameraFocus": [0.32, 0.48, 0.52]
     },
     "wardrobe": {
       "id": "wardrobe",
       "label": "木质衣柜",
       "activityLabel": "在衣柜前挑新衣服",
-      "approachPos": [1.26, 0.0, -1.24],
-      "interactPos": [1.28, 0.0, -1.28],
-      "interactYaw": -0.55,
+      "approachPos": [1.18, 0.0, -1.24],
+      "interactPos": [1.22, 0.0, -1.28],
+      "interactYaw": 0.65,
       "animation": "Wave_Happy",
-      "cameraFocus": [1.62, 0.88, -1.42]
+      "cameraFocus": [1.52, 0.88, -1.42]
     }
   },
   "obstacles": [
     { "name": "bed", "minX": -2.15, "maxX": -0.84, "minZ": -1.88, "maxZ": 0.08 },
+    { "name": "nightstand", "minX": -0.88, "maxX": -0.44, "minZ": -1.88, "maxZ": -1.44 },
     { "name": "desk", "minX": -2.18, "maxX": -1.36, "minZ": 0.40, "maxZ": 1.60 },
-    { "name": "wardrobe", "minX": 1.48, "maxX": 2.18, "minZ": -1.88, "maxZ": -1.00 }
+    { "name": "wardrobe", "minX": 1.48, "maxX": 2.18, "minZ": -1.88, "maxZ": -1.00 },
+    { "name": "pc_desk", "minX": 1.40, "maxX": 2.18, "minZ": -0.16, "maxZ": 1.26 },
+    { "name": "right_decor", "minX": 1.62, "maxX": 2.18, "minZ": 1.28, "maxZ": 1.84 }
   ],
   "giftAnchors": {
     "teddy_bear": { "pos": [-1.82, 0.42, -1.55], "rotY": 0.55, "scale": 0.34 },

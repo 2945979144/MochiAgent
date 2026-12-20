@@ -10,6 +10,8 @@ Output directory: d:/MochiAgent/tools/pipeline_3d/env_textures/
   - boucle_rug.png
   - wood_furniture.png
   - notebook_spread.png
+  - pc_game_screen.png  (cute pastel adventure game HUD & meadow vista for PC_Monitor_Screen)
+  - wall_art_pastel.png (2-panel pastel bunny hill & dreamy crescent moon art for framed wall prints)
 """
 
 from pathlib import Path
@@ -200,10 +202,19 @@ def generate_oak_floor() -> None:
     ao_corner = np.exp(-(u * u + v * v) / (0.16 * 0.16)) * 0.12
 
     ao_bed = box_soft_mask(u, v, -2.06, -0.90, -1.82, 0.02) * 0.14
+    ao_nightstand = box_soft_mask(u, v, -0.86, -0.48, -1.84, -1.48) * 0.12
     ao_desk = box_soft_mask(u, v, -2.12, -1.44, 0.45, 1.55) * 0.11
     ao_wardrobe = box_soft_mask(u, v, 1.54, 2.08, -1.84, -1.06) * 0.15
+    ao_pc_desk = box_soft_mask(u, v, 1.46, 2.08, -0.12, 1.22) * 0.12
+    ao_monstera = box_soft_mask(u, v, 1.66, 2.02, -0.78, -0.42) * 0.11
+    ao_mirror = box_soft_mask(u, v, 1.68, 2.06, 1.36, 1.76) * 0.10
 
-    total_ao = np.clip((ao_left + ao_back + ao_corner + ao_bed + ao_desk + ao_wardrobe) * interior_fade, 0.0, 0.34)
+    total_ao = np.clip(
+        (ao_left + ao_back + ao_corner + ao_bed + ao_nightstand + ao_desk + ao_wardrobe + ao_pc_desk + ao_monstera + ao_mirror)
+        * interior_fade,
+        0.0,
+        0.34,
+    )
     ao_tint = np.array([0.62, 0.41, 0.25], dtype=np.float32)
     rgb = rgb * (1.0 - total_ao[:, :, None]) + (rgb * ao_tint[None, None, :]) * total_ao[:, :, None]
 
@@ -478,6 +489,133 @@ def generate_notebook_spread() -> None:
     print(f"Saved notebook_spread.png ({SIZE}x{SIZE})")
 
 
+def generate_pc_game_screen() -> None:
+    """
+    Cute pastel cozy adventure game screen (1024x512) for PC_Monitor_Screen:
+    sky gradient, fluffy clouds, rolling pastel mint hills, cottage, cute mochi sprite, and kawaii HUD!
+    """
+    w, h = 1024, 512
+    py, px = np.mgrid[0:h, 0:w].astype(np.float32)
+    u = px / float(w)
+    v = py / float(h)  # 0 at top, 1 at bottom
+
+    # Dreamy pastel sky gradient (#AEE0FF top -> #FFE2EE horizon)
+    c_top = np.array([0.68, 0.88, 1.00], dtype=np.float32)
+    c_hor = np.array([1.00, 0.88, 0.93], dtype=np.float32)
+    t_sky = np.clip(v / 0.65, 0.0, 1.0)
+    rgb = c_top[None, None, :] * (1.0 - t_sky[:, :, None]) + c_hor[None, None, :] * t_sky[:, :, None]
+
+    # Rolling background pastel hill & foreground meadow hill
+    hill_back_y = 0.56 + 0.06 * np.sin(u * 5.2 + 0.4)
+    hill_front_y = 0.66 + 0.05 * np.cos(u * 4.0 - 0.8)
+
+    c_hill_back = np.array([0.62, 0.88, 0.72], dtype=np.float32)
+    c_hill_front = np.array([0.48, 0.81, 0.61], dtype=np.float32)
+    mask_back = (v >= hill_back_y).astype(np.float32)
+    mask_front = (v >= hill_front_y).astype(np.float32)
+    rgb = rgb * (1.0 - mask_back[:, :, None]) + c_hill_back[None, None, :] * mask_back[:, :, None]
+    rgb = rgb * (1.0 - mask_front[:, :, None]) + c_hill_front[None, None, :] * mask_front[:, :, None]
+
+    img = Image.fromarray(np.clip(rgb * 255.0, 0, 255).astype(np.uint8), mode="RGB")
+    draw = ImageDraw.Draw(img)
+
+    # Fluffy pastel cream clouds
+    for cx, cy, sc in [(210, 115, 1.0), (770, 95, 1.15), (510, 145, 0.75)]:
+        for ox, oy, rr in [(-38, 8, 28), (0, -8, 36), (38, 8, 28), (15, 12, 26)]:
+            r_px = int(rr * sc)
+            x0, y0 = int(cx + ox * sc - r_px), int(cy + oy * sc - r_px)
+            x1, y1 = int(cx + ox * sc + r_px), int(cy + oy * sc + r_px)
+            draw.ellipse([(x0, y0), (x1, y1)], fill=(255, 250, 246))
+
+    # Winding warm sandy meadow path
+    path_pts = [(430, 512), (470, 430), (525, 375), (505, 338), (545, 338), (580, 375), (560, 430), (610, 512)]
+    draw.polygon(path_pts, fill=(250, 224, 184))
+
+    # Cute miniature cottage on the right hill
+    draw.rounded_rectangle([(715, 245), (805, 315)], radius=8, fill=(255, 244, 230), outline=(214, 184, 158), width=3)
+    draw.polygon([(698, 252), (760, 202), (822, 252)], fill=(242, 146, 154), outline=(206, 112, 122))
+    draw.rounded_rectangle([(748, 272), (774, 315)], radius=6, fill=(214, 162, 122))
+    draw.ellipse([(726, 265), (742, 281)], fill=(255, 232, 148))
+
+    # Pastel sakura trees on left hill
+    for tx, ty in [(180, 295), (265, 315)]:
+        draw.rectangle([(tx - 7, ty), (tx + 7, ty + 42)], fill=(182, 132, 102))
+        draw.ellipse([(tx - 38, ty - 48), (tx + 38, ty + 14)], fill=(255, 192, 210))
+        draw.ellipse([(tx - 26, ty - 58), (tx + 28, ty - 8)], fill=(255, 214, 226))
+
+    # Cute chubby round Mochi player character in center foreground!
+    mcx, mcy = 485, 355
+    draw.ellipse([(mcx - 46, mcy + 26), (mcx + 46, mcy + 46)], fill=(102, 178, 126))  # soft shadow
+    # Bear hood ears
+    draw.ellipse([(mcx - 42, mcy - 52), (mcx - 14, mcy - 24)], fill=(255, 236, 218), outline=(212, 176, 152), width=3)
+    draw.ellipse([(mcx + 14, mcy - 52), (mcx + 42, mcy - 24)], fill=(255, 236, 218), outline=(212, 176, 152), width=3)
+    # Chubby head/body
+    draw.ellipse([(mcx - 46, mcy - 42), (mcx + 46, mcy + 36)], fill=(255, 246, 236), outline=(212, 176, 152), width=3)
+    # Cute eyes & rosy cheeks
+    draw.ellipse([(mcx - 20, mcy - 10), (mcx - 11, mcy + 1)], fill=(74, 48, 38))
+    draw.ellipse([(mcx + 11, mcy - 10), (mcx + 20, mcy + 1)], fill=(74, 48, 38))
+    draw.ellipse([(mcx - 32, mcy + 1), (mcx - 18, mcy + 10)], fill=(255, 168, 178))
+    draw.ellipse([(mcx + 18, mcy + 1), (mcx + 32, mcy + 10)], fill=(255, 168, 178))
+
+    # Kawaii Game HUD: top-left 3 hearts, top-right star counter, bottom item hotbar
+    for hi in range(3):
+        hx = 58 + hi * 46
+        hy = 44
+        draw.ellipse([(hx - 14, hy - 12), (hx + 2, hy + 4)], fill=(255, 118, 146))
+        draw.ellipse([(hx - 2, hy - 12), (hx + 14, hy + 4)], fill=(255, 118, 146))
+        draw.polygon([(hx - 14, hy - 2), (hx + 14, hy - 2), (hx, hy + 15)], fill=(255, 118, 146))
+
+    draw.rounded_rectangle([(855, 26), (988, 66)], radius=18, fill=(255, 248, 232), outline=(242, 204, 138), width=3)
+    draw.ellipse([(868, 34), (892, 58)], fill=(255, 210, 88))
+    draw.rounded_rectangle([(904, 41), (970, 51)], radius=4, fill=(168, 132, 98))
+
+    # Bottom hotbar slots
+    draw.rounded_rectangle([(342, 444), (682, 494)], radius=14, fill=(255, 248, 242), outline=(232, 198, 188), width=3)
+    for si in range(5):
+        sx = 358 + si * 64
+        draw.rounded_rectangle([(sx, 452), (sx + 50, 486)], radius=8, fill=(252, 232, 226) if si == 0 else (246, 238, 232))
+
+    img = img.filter(ImageFilter.GaussianBlur(radius=0.4))
+    img.save(OUT_DIR / "pc_game_screen.png", format="PNG", optimize=True)
+    print("Saved pc_game_screen.png (1024x512)")
+
+
+def generate_wall_art_pastel() -> None:
+    """
+    2-panel pastel illustration atlas (1024x512) for Decor_WallArt_Back & Decor_Corkboard Polaroids:
+      Left half (0..512): Pastel Golden Sun & Bunny Meadow
+      Right half (512..1024): Dreamy Lavender Night & Crescent Moon
+    """
+    w, h = 1024, 512
+    img = Image.new("RGB", (w, h), (252, 244, 232))
+    draw = ImageDraw.Draw(img)
+
+    # Left panel: Warm apricot sky, pastel sun, sage hills, tiny white bunny silhouette
+    draw.rectangle([(0, 0), (511, 512)], fill=(253, 236, 216))
+    draw.ellipse([(176, 96), (336, 256)], fill=(255, 206, 142))
+    draw.chord([(20, 260), (500, 620)], start=180, end=360, fill=(176, 208, 168))
+    draw.chord([(-60, 320), (460, 660)], start=180, end=360, fill=(148, 188, 144))
+    # Cute white bunny on hill
+    draw.ellipse([(232, 316), (282, 358)], fill=(255, 250, 245))
+    draw.ellipse([(242, 286), (274, 320)], fill=(255, 250, 245))
+    draw.ellipse([(244, 254), (256, 294)], fill=(255, 250, 245))
+    draw.ellipse([(260, 256), (272, 294)], fill=(255, 250, 245))
+
+    # Right panel: Soft lavender-periwinkle twilight, golden crescent moon, pastel pink clouds & stars
+    draw.rectangle([(512, 0), (1024, 512)], fill=(216, 208, 236))
+    draw.ellipse([(690, 110), (850, 270)], fill=(255, 234, 162))
+    draw.ellipse([(730, 96), (875, 245)], fill=(216, 208, 236))  # crescent cutout
+    for cx, cy in [(635, 340), (880, 320), (760, 385)]:
+        draw.ellipse([(cx - 75, cy - 26), (cx + 75, cy + 26)], fill=(248, 214, 224))
+        draw.ellipse([(cx - 42, cy - 44), (cx + 42, cy + 12)], fill=(252, 226, 234))
+    for sx, sy in [(610, 120), (915, 135), (650, 225), (895, 240), (775, 78)]:
+        draw.ellipse([(sx - 5, sy - 5), (sx + 5, sy + 5)], fill=(255, 244, 196))
+
+    img = img.filter(ImageFilter.GaussianBlur(radius=0.6))
+    img.save(OUT_DIR / "wall_art_pastel.png", format="PNG", optimize=True)
+    print("Saved wall_art_pastel.png (1024x512)")
+
+
 def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     generate_oak_floor()
@@ -486,7 +624,9 @@ def main() -> None:
     generate_boucle_rug()
     generate_wood_furniture()
     generate_notebook_spread()
-    print("All 6 cozy bedroom textures generated successfully!")
+    generate_pc_game_screen()
+    generate_wall_art_pastel()
+    print("All cozy bedroom v2 textures generated successfully!")
 
 
 if __name__ == "__main__":
