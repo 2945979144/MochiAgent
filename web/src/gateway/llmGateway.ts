@@ -143,17 +143,52 @@ export const WEB_OPENAI_TOOLS = [
     type: 'function',
     function: {
       name: 'set_mood_and_expression',
-      description: '调整伴侣的内部 PAD 情绪状态与实时立绘表情。',
+      description: '调整伴侣的内部 PAD 情绪状态与实时3D面部表情（含 angry=鼓腮帮子生气、crying=耳朵下垂委屈掉眼泪）。',
       parameters: {
         type: 'object',
         properties: {
-          mood: { type: 'string', enum: ['idle', 'happy', 'shy', 'thinking', 'sassy', 'sleepy'] },
+          mood: {
+            type: 'string',
+            enum: ['idle', 'happy', 'shy', 'thinking', 'sassy', 'sleepy', 'angry', 'crying'],
+          },
           valence_delta: { type: 'number' },
           arousal_delta: { type: 'number' },
           affinity_delta: { type: 'number' },
           reason: { type: 'string' },
         },
         required: ['mood', 'valence_delta', 'arousal_delta', 'reason'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'perform_room_action',
+      description:
+        '控制麻薯在3D房间里走去指定位置做动作（如戴上猫耳耳机坐电脑桌打游戏、钻进被窝盖被子睡觉、坐书桌写手账、趴窗边看风景/看月亮、坐地毯软垫、走过来面对面聊天）并切换面部表情。当用户邀请打游戏、催去睡觉、让去做某事或表达情绪时必须调用！',
+      parameters: {
+        type: 'object',
+        properties: {
+          target: {
+            type: 'string',
+            enum: ['pc_desk', 'bed', 'desk', 'window', 'cushion', 'center', 'wardrobe'],
+            description:
+              'pc_desk=戴耳机坐电竞电脑桌打游戏/看剧, bed=上床盖被子睡觉, desk=坐书桌写手账日记, window=趴窗边看风景/月亮, cushion=坐地毯软垫放松, center=走过来面对面说话',
+          },
+          wear_headset: {
+            type: 'boolean',
+            description: '是否戴上3D猫耳电竞耳机（在pc_desk打游戏/听歌/看剧时设为true）',
+          },
+          mood: {
+            type: 'string',
+            enum: ['happy', 'shy', 'angry', 'crying', 'sleepy', 'thinking', 'sassy', 'idle'],
+          },
+          subtitle: {
+            type: 'string',
+            description: '简短状态描述，如“正戴着猫耳耳机陪你打游戏”',
+          },
+        },
+        required: ['target'],
       },
     },
   },

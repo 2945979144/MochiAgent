@@ -8,21 +8,23 @@ export function mediaUrl(filename: string): string {
 const OUTFIT_MOOD_ASSETS_READY = true;
 
 export function getMochiSprite(mood: Mood, outfit: OutfitId): string {
+  const spriteMood: Mood =
+    mood === 'angry' ? 'sassy' : mood === 'crying' ? 'shy' : mood;
   const validMoods: Mood[] = ['happy', 'shy', 'thinking', 'sassy', 'sleepy'];
   if (outfit === 'berry_pink') {
-    if (OUTFIT_MOOD_ASSETS_READY && validMoods.includes(mood)) {
-      return mediaUrl(`mochi_berry_${mood}.png`);
+    if (OUTFIT_MOOD_ASSETS_READY && validMoods.includes(spriteMood)) {
+      return mediaUrl(`mochi_berry_${spriteMood}.png`);
     }
     return mediaUrl('mochi_outfit_berry.png');
   }
   if (outfit === 'lavender_night') {
-    if (OUTFIT_MOOD_ASSETS_READY && validMoods.includes(mood)) {
-      return mediaUrl(`mochi_lavender_${mood}.png`);
+    if (OUTFIT_MOOD_ASSETS_READY && validMoods.includes(spriteMood)) {
+      return mediaUrl(`mochi_lavender_${spriteMood}.png`);
     }
     return mediaUrl('mochi_outfit_lavender.png');
   }
-  if (validMoods.includes(mood)) {
-    return mediaUrl(`mochi_${mood}.png`);
+  if (validMoods.includes(spriteMood)) {
+    return mediaUrl(`mochi_${spriteMood}.png`);
   }
   return mediaUrl('mochi_idle.png');
 }
@@ -99,6 +101,20 @@ export function getMoodMeta(mood: Mood): {
         emoji: '🌙',
         badgeClass: 'bg-indigo-100 text-indigo-800 border-indigo-200/80',
         color: '#818CF8',
+      };
+    case 'angry':
+      return {
+        label: '鼓腮生气',
+        emoji: '💢',
+        badgeClass: 'bg-rose-100 text-rose-800 border-rose-200/80',
+        color: '#F43F5E',
+      };
+    case 'crying':
+      return {
+        label: '委屈掉泪',
+        emoji: '💧',
+        badgeClass: 'bg-sky-100 text-sky-800 border-sky-200/80',
+        color: '#38BDF8',
       };
     default:
       return {
@@ -501,6 +517,8 @@ export function getToolEmoji(tool: string): string {
       return '✅';
     case 'set_mood_and_expression':
       return '🎭';
+    case 'perform_room_action':
+      return '🐾';
     case 'control_companion_timer':
       return '⏱️';
     case 'change_room_scene':

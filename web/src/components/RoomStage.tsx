@@ -1,18 +1,25 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, X } from 'lucide-react';
 import { cozyAudio } from '../audio';
-import { bridge } from '../bridge';
+import { bridge, subscribeEvents } from '../bridge';
+import { subscribeTtsSpeakingState } from '../gateway';
 import { useDailyRoutineBrain } from '../scene3d/DailyRoutineBrain';
 import { resolveSkyVisualMode } from '../scene3d/DayNightSky3D';
 import type { MochiScreenProjection } from '../scene3d/MochiAvatar3D';
-import { ROOM_ANCHORS, type RoomAnchorId } from '../scene3d/roomContract';
-import { RoomStage3D } from '../scene3d/RoomStage3D';
+import {
+  ROOM_ANCHORS,
+  type Mochi3DFaceExpression,
+  type RoomAnchorId,
+} from '../scene3d/roomContract';
+import { RoomStage3D, type RoomStage3DProps } from '../scene3d/RoomStage3D';
 import type {
   AgentStatusEvent,
   AppSnapshotDto,
   FoodItemDto,
   HeadwearId,
   MessageDto,
+  MochiEvent,
+  Mood,
   PropAccessoryId,
 } from '../types';
 import {
@@ -22,6 +29,19 @@ import {
 } from '../utils';
 import { AmbientParticles } from './AmbientParticles';
 import type { ChatVisualState } from './ChatDrawer';
+import { InSceneVoiceDock } from './InSceneVoiceDock';
+
+interface RoomStage3DV2Props {
+  mood?: Mood;
+  faceExpressionOverride?: Mochi3DFaceExpression | null;
+  speechAudioLevel?: number;
+  voiceCallActive?: boolean;
+  forceWearHeadset?: boolean;
+}
+
+const RoomStage3DV2 = RoomStage3D as React.ComponentType<
+  RoomStage3DProps & RoomStage3DV2Props
+>;
 
 interface HeartBurst {
   id: number;
@@ -75,7 +95,12 @@ export interface RoomStageProps {
   isPlus?: boolean;
   ambientPlaying?: boolean;
   onToggleAmbient?: () => void;
+  voiceOpen?: boolean;
   onOpenVoice?: () => void;
+  onCloseVoice?: () => void;
+  onSendVoiceText?: (text: string) => void;
+  ttsEnabled?: boolean;
+  onToggleTts?: () => void;
   onOpenPolaroid?: () => void;
   onOpenPlus?: () => void;
 }
@@ -100,22 +125,33 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   onFeed,
   onLongPressGreeting,
   ambientPlaying,
+  voiceOpen = false,
   onOpenVoice,
+  onCloseVoice,
+  onSendVoiceText,
+  ttsEnabled = true,
+  onToggleTts,
 }) => {
   const { persona, affect, room, messages, openLoops, foods, isNativeAndroid } = snapshot;
 
-  // 3D Autonomous Daily Routine & Furniture Command Brain
-  const { routine, commandAnchor, commandFloorPoint } = useDailyRoutineBrain({
+  // 3D Autonomous Daily Routine & Conversational Embodied Command Brain
+  const routineBrain = useDailyRoutineBrain({
     theme: room.theme,
     timer: room.timer,
     chatOpen,
     feedTrayOpen,
+    voiceCallActive: voiceOpen,
   });
+  const { routine, commandAnchor, commandFloorPoint } = routineBrain;
 
   const [pokeSeq, setPokeSeq] = useState(0);
   const [eatSeq, setEatSeq] = useState(0);
   const [hearts, setHearts] = useState<HeartBurst[]>([]);
   const [speakingHold, setSpeakingHold] = useState(false);
+  const [ttsSpeaking, setTtsSpeaking] = useState(false);
+  const [liveSpeechLevel, setLiveSpeechLevel] = useState(0);
+  const [faceExpressionOverride, setFaceExpressionOverride] =
+    useState<Mochi3DFaceExpression | null>(null);
   const [bubbleCollapsed, setBubbleCollapsed] = useState(false);
   const [isAvatarMoving, setIsAvatarMoving] = useState(false);
   const [arrivedAnchorId, setArrivedAnchorId] = useState<RoomAnchorId>(() => routine.targetAnchorId);
@@ -141,6 +177,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   const snackIdRef = useRef(0);
   const lastPatRef = useRef(0);
   const bubbleFadeTimerRef = useRef<number | null>(null);
+  const exprOverrideTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const wardrobeOpenTimerRef = useRef<number | null>(null);
   const lastMovingRef = useRef(false);
@@ -170,10 +207,62 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   useEffect(() => {
     return () => {
       if (bubbleFadeTimerRef.current !== null) window.clearTimeout(bubbleFadeTimerRef.current);
+      if (exprOverrideTimerRef.current !== null) window.clearTimeout(exprOverrideTimerRef.current);
       if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
       if (wardrobeOpenTimerRef.current !== null) window.clearTimeout(wardrobeOpenTimerRef.current);
     };
   }, []);
+
+  // Subscribe to real-time WebAudio TTS lip-sync level & speaking state
+  useEffect(() => {
+    return subscribeTtsSpeakingState((st) => {
+      setTtsSpeaking(st.speaking);
+      setLiveSpeechLevel(st.level);
+    });
+  }, []);
+
+  // Subscribe to conversational embodied 3D actions (`perform_room_action` & fast local intents)
+  useEffect(() => {
+    return subscribeEvents((ev: MochiEvent) => {
+      if (ev.type !== 'embodied_action') return;
+      const agentCmd = (
+        routineBrain as {
+          commandFromAgent?: (
+            aid: RoomAnchorId,
+            opts?: {
+              holdMs?: number;
+              wearHeadset?: boolean;
+              activitySubtitle?: string;
+              thought?: string;
+            },
+          ) => void;
+        }
+      ).commandFromAgent;
+
+      if (typeof agentCmd === 'function') {
+        agentCmd(ev.anchorId, {
+          wearHeadset: ev.wearHeadset,
+          activitySubtitle: ev.activitySubtitle,
+          thought: ev.thought,
+        });
+      } else {
+        commandAnchor(ev.anchorId, 110_000);
+      }
+
+      if (ev.expression) {
+        setFaceExpressionOverride(ev.expression);
+        if (exprOverrideTimerRef.current !== null) {
+          window.clearTimeout(exprOverrideTimerRef.current);
+        }
+        exprOverrideTimerRef.current = window.setTimeout(() => {
+          setFaceExpressionOverride(null);
+          exprOverrideTimerRef.current = null;
+        }, 18_000);
+      } else {
+        setFaceExpressionOverride(null);
+      }
+    });
+  }, [commandAnchor, routineBrain]);
 
   useEffect(() => {
     cozyAudio.setTheme(room.theme);
@@ -206,27 +295,28 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   const isBusy = Boolean(agentStatus && agentStatus.phase !== 'idle');
   const isSpeaking =
     streamingText.length > 0 || speakingHold || Boolean(chatOpen && chatVisualState?.speaking);
+  const effectiveIsSpeaking = isSpeaking || ttsSpeaking;
 
   useEffect(() => {
-    if (isBusy || streamingText.length > 0) {
+    if (isBusy || streamingText.length > 0 || ttsSpeaking || voiceOpen) {
       setBubbleCollapsed(false);
       if (bubbleFadeTimerRef.current !== null) {
         window.clearTimeout(bubbleFadeTimerRef.current);
         bubbleFadeTimerRef.current = null;
       }
     }
-  }, [isBusy, streamingText.length]);
+  }, [isBusy, streamingText.length, ttsSpeaking, voiceOpen]);
 
   const wasActiveCommRef = useRef(false);
   useEffect(() => {
-    const activeComm = isBusy || isSpeaking;
+    const activeComm = isBusy || effectiveIsSpeaking || voiceOpen;
     if (activeComm) {
       wasActiveCommRef.current = true;
     } else if (wasActiveCommRef.current) {
       wasActiveCommRef.current = false;
       scheduleBubbleCollapse();
     }
-  }, [isBusy, isSpeaking, scheduleBubbleCollapse]);
+  }, [isBusy, effectiveIsSpeaking, voiceOpen, scheduleBubbleCollapse]);
 
   // Show gentle contextual 3D thought bubble shortly after Mochi settles at a furniture spot
   useEffect(() => {
@@ -459,7 +549,11 @@ export const RoomStage: React.FC<RoomStageProps> = ({
 
   const greeting = getTimeGreeting();
   const rawSpeech = streamingText.length > 0 ? streamingText : latestAssistant?.content ?? '';
-  const shortBubbleText = toHomeBubbleSnippet(rawSpeech);
+  const shortBubbleText = voiceOpen
+    ? rawSpeech.replace(/[*_`~#]/g, '').replace(/\s+/g, ' ').trim()
+    : toHomeBubbleSnippet(rawSpeech);
+  const effectiveMood: Mood =
+    chatOpen && chatVisualState?.overrideMood ? chatVisualState.overrideMood : affect.mood;
   const topPad = isNativeAndroid ? 'pt-[max(env(safe-area-inset-top),28px)]' : 'pt-4';
   const skyMode = resolveSkyVisualMode(room.theme, routine.isNightHours);
   const isNightTheme = skyMode === 'night' || skyMode === 'rainy';
@@ -479,9 +573,17 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     : `她${liveActivitySubtitle}`;
 
   const activeAmbientThought =
-    !chatOpen && !feedTrayOpen && !isWalkingToDestination && bubbleCollapsed && thoughtVisible
+    !chatOpen &&
+    !feedTrayOpen &&
+    !voiceOpen &&
+    !isWalkingToDestination &&
+    bubbleCollapsed &&
+    thoughtVisible
       ? routine.ambientThought
       : null;
+
+  const isBubbleCurrentlyCollapsed =
+    bubbleCollapsed && !voiceOpen && !effectiveIsSpeaking;
 
   const creamSurfaceStyle: React.CSSProperties = {
     backgroundColor: 'rgba(255, 248, 240, 0.96)',
@@ -495,7 +597,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     >
       {/* Layer 1: Interactive 3D Living Bedroom Stage, Touch Orbit Camera, & Day/Night Vista */}
       <div className="absolute inset-0 z-[1]">
-        <RoomStage3D
+        <RoomStage3DV2
           theme={room.theme}
           outfit={room.outfit}
           placedGifts={room.placedGifts}
@@ -504,13 +606,24 @@ export const RoomStage: React.FC<RoomStageProps> = ({
           isNightRoutine={routine.isNightHours}
           chatOpen={chatOpen}
           feedTrayOpen={feedTrayOpen}
-          isSpeaking={isSpeaking}
+          mood={effectiveMood}
+          faceExpressionOverride={faceExpressionOverride}
+          speechAudioLevel={liveSpeechLevel}
+          isSpeaking={effectiveIsSpeaking}
+          voiceCallActive={voiceOpen}
+          forceWearHeadset={Boolean((routine as { wearHeadset?: boolean }).wearHeadset)}
           pokeSeq={pokeSeq}
           eatSeq={eatSeq}
           equippedHeadwear={equippedHeadwear}
           equippedProp={equippedProp}
-          onSelectAnchor={commandAnchor}
-          onSelectFloorPoint={commandFloorPoint}
+          onSelectAnchor={(aid) => {
+            setFaceExpressionOverride(null);
+            commandAnchor(aid);
+          }}
+          onSelectFloorPoint={(pt) => {
+            setFaceExpressionOverride(null);
+            commandFloorPoint(pt);
+          }}
           onTapWardrobe={handleTapWardrobe}
           onTapGift={handleTap3DGift}
           onPokeMochi={handlePoke3DMochi}
@@ -576,7 +689,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 >
                   {activeAmbientThought}
                 </div>
-              ) : bubbleCollapsed ? (
+              ) : isBubbleCurrentlyCollapsed ? (
                 <div
                   aria-hidden="true"
                   style={creamSurfaceStyle}
@@ -588,9 +701,15 @@ export const RoomStage: React.FC<RoomStageProps> = ({
                 <div
                   key={latestAssistant?.id ?? 'bubble'}
                   style={creamSurfaceStyle}
-                  className="animate-bubble-in w-max max-w-[184px] rounded-[20px] border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3.5 py-2 text-[#3E261C] shadow-[0_10px_26px_rgba(42,22,12,0.16)] backdrop-blur-xl"
+                  className={`animate-bubble-in w-max rounded-[20px] border border-[#EAD8C3] bg-[#FFF8F0]/95 px-3.5 py-2 text-[#3E261C] shadow-[0_10px_26px_rgba(42,22,12,0.16)] backdrop-blur-xl ${
+                    voiceOpen ? 'max-w-[244px]' : 'max-w-[184px]'
+                  }`}
                 >
-                  <p className="font-round line-clamp-2 text-[13.5px] font-semibold leading-[1.45] text-[#3E261C]">
+                  <p
+                    className={`font-round text-[13.5px] font-semibold leading-[1.45] text-[#3E261C] ${
+                      voiceOpen ? 'line-clamp-3' : 'line-clamp-2'
+                    }`}
+                  >
                     {shortBubbleText}
                   </p>
                 </div>
@@ -846,130 +965,143 @@ export const RoomStage: React.FC<RoomStageProps> = ({
         </div>
       )}
 
-      {/* Warm Cream Floating Bottom Dock (Buttons #3, #4, #5, #6 of 6) */}
-      <footer
-        className={`relative z-20 transition-all duration-200 ${
-          chatOpen || feedTrayOpen
-            ? 'pointer-events-none translate-y-6 opacity-0'
-            : 'translate-y-0 opacity-100'
-        }`}
-      >
-        <div className="mx-3.5 mb-[max(env(safe-area-inset-bottom),14px)] flex items-center gap-1.5 rounded-[28px] border border-white/90 bg-[#FFF8F0]/86 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_16px_38px_rgba(52,28,14,0.18)] backdrop-blur-2xl">
-          {/* Button #3 of 6: Hand-Drawn Voice Call Illustration Icon */}
-          <button
-            type="button"
-            onClick={() => {
-              cozyAudio.playTap();
-              if (onOpenVoice) onOpenVoice();
-              else onOpenChat();
-            }}
-            title="语音通话"
-            aria-label="开启语音通话"
-            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#F7B955] via-[#ED8D2B] to-[#E06D3B] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.48),0_6px_16px_rgba(224,109,59,0.30)] transition hover:brightness-105 active:scale-95"
-          >
-            <svg viewBox="0 0 24 24" className="h-[21px] w-[21px]" fill="none" aria-hidden="true">
-              <path
-                d="M7.2 5.5C8 5.5 8.7 6 9 6.7L9.8 8.7C10.1 9.3 9.9 10.1 9.4 10.5L8.3 11.4C9.1 13.1 10.5 14.5 12.2 15.3L13.1 14.2C13.5 13.7 14.3 13.5 14.9 13.8L16.9 14.6C17.6 14.9 18.1 15.6 18.1 16.4V17.4C18.1 18.5 17.1 19.4 16 19.2C10.2 18.3 5.7 13.8 4.8 8C4.6 6.9 5.5 5.5 6.6 5.5H7.2Z"
-                fill="#FFFDF9"
-                fillOpacity="0.92"
-              />
-              <path d="M14.8 6.4C16.3 6.9 17.5 8.1 18 9.6" stroke="#FFF4DC" strokeWidth="1.8" strokeLinecap="round" />
-              <circle cx="14.6" cy="9.2" r="1.1" fill="#FFF4DC" />
-            </svg>
-          </button>
-
-          {/* Button #4 of 6: Chat Input Trigger with Hand-Drawn Speech Bubble Icon */}
-          <button
-            type="button"
-            onClick={() => {
-              cozyAudio.playTap();
-              onOpenChat();
-            }}
-            className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-2.5 text-left transition hover:bg-[#3E261C]/[0.045] active:scale-[0.99]"
-          >
-            <svg viewBox="0 0 24 24" className="h-[19px] w-[19px] shrink-0" fill="none" aria-hidden="true">
-              <path
-                d="M5 11.5C5 7.9 8.1 5 12 5C15.9 5 19 7.9 19 11.5C19 15.1 15.9 18 12 18C10.8 18 9.7 17.7 8.7 17.2L5.5 18.2L6.4 15.4C5.5 14.3 5 13 5 11.5Z"
-                fill="#FFE8CC"
-                stroke="#8C5A3C"
-                strokeWidth="1.7"
-                strokeLinejoin="round"
-              />
-              <circle cx="9.6" cy="11.5" r="1" fill="#8C5A3C" />
-              <circle cx="12" cy="11.5" r="1" fill="#8C5A3C" />
-              <circle cx="14.4" cy="11.5" r="1" fill="#8C5A3C" />
-            </svg>
-            <span className="truncate text-[14px] font-semibold text-[#4A2F23]">
-              和{persona.name}聊聊今天…
-            </span>
-          </button>
-
-          <span className="h-5 w-px shrink-0 bg-[#4A2F23]/15" aria-hidden="true" />
-
-          {/* Right Cluster: 互动 (#5) & 手账 (#6) with Custom Hand-Drawn Illustration Icons */}
-          <div className="flex shrink-0 items-center gap-1 pr-1">
-            {/* Button #5 of 6: 互动 */}
+      {/* In-Scene 3D Spatial Voice Call Bar OR Warm Cream Floating Bottom Dock */}
+      {voiceOpen ? (
+        <InSceneVoiceDock
+          open={voiceOpen}
+          snapshot={snapshot}
+          agentStatus={agentStatus}
+          streamingText={streamingText}
+          ttsEnabled={ttsEnabled}
+          onToggleTts={() => onToggleTts?.()}
+          onClose={() => onCloseVoice?.()}
+          onSendVoiceText={(txt) => onSendVoiceText?.(txt)}
+        />
+      ) : (
+        <footer
+          className={`relative z-20 transition-all duration-200 ${
+            chatOpen || feedTrayOpen
+              ? 'pointer-events-none translate-y-6 opacity-0'
+              : 'translate-y-0 opacity-100'
+          }`}
+        >
+          <div className="mx-3.5 mb-[max(env(safe-area-inset-bottom),14px)] flex items-center gap-1.5 rounded-[28px] border border-white/90 bg-[#FFF8F0]/86 p-1.5 shadow-[inset_0_1px_0_rgba(255,255,255,0.96),0_16px_38px_rgba(52,28,14,0.18)] backdrop-blur-2xl">
+            {/* Button #3 of 6: Hand-Drawn Voice Call Illustration Icon */}
             <button
               type="button"
               onClick={() => {
                 cozyAudio.playTap();
-                onOpenInteract();
+                if (onOpenVoice) onOpenVoice();
+                else onOpenChat();
               }}
-              title="小屋互动"
-              className="flex h-11 w-[48px] flex-col items-center justify-center rounded-2xl text-[#4A2F23] transition hover:bg-[#3E261C]/[0.06] active:scale-95"
+              title="语音通话"
+              aria-label="开启语音通话"
+              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-[#F7B955] via-[#ED8D2B] to-[#E06D3B] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.48),0_6px_16px_rgba(224,109,59,0.30)] transition hover:brightness-105 active:scale-95"
             >
-              <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" fill="none" aria-hidden="true">
+              <svg viewBox="0 0 24 24" className="h-[21px] w-[21px]" fill="none" aria-hidden="true">
                 <path
-                  d="M12 3.8L14.2 8.6L19.4 9.2L15.5 12.7L16.6 17.8L12 15.2L7.4 17.8L8.5 12.7L4.6 9.2L9.8 8.6L12 3.8Z"
-                  fill="#FFD584"
-                  stroke="#B8621B"
-                  strokeWidth="1.6"
+                  d="M7.2 5.5C8 5.5 8.7 6 9 6.7L9.8 8.7C10.1 9.3 9.9 10.1 9.4 10.5L8.3 11.4C9.1 13.1 10.5 14.5 12.2 15.3L13.1 14.2C13.5 13.7 14.3 13.5 14.9 13.8L16.9 14.6C17.6 14.9 18.1 15.6 18.1 16.4V17.4C18.1 18.5 17.1 19.4 16 19.2C10.2 18.3 5.7 13.8 4.8 8C4.6 6.9 5.5 5.5 6.6 5.5H7.2Z"
+                  fill="#FFFDF9"
+                  fillOpacity="0.92"
+                />
+                <path d="M14.8 6.4C16.3 6.9 17.5 8.1 18 9.6" stroke="#FFF4DC" strokeWidth="1.8" strokeLinecap="round" />
+                <circle cx="14.6" cy="9.2" r="1.1" fill="#FFF4DC" />
+              </svg>
+            </button>
+
+            {/* Button #4 of 6: Chat Input Trigger with Hand-Drawn Speech Bubble Icon */}
+            <button
+              type="button"
+              onClick={() => {
+                cozyAudio.playTap();
+                onOpenChat();
+              }}
+              className="flex h-11 min-w-0 flex-1 items-center gap-2 rounded-full px-2.5 text-left transition hover:bg-[#3E261C]/[0.045] active:scale-[0.99]"
+            >
+              <svg viewBox="0 0 24 24" className="h-[19px] w-[19px] shrink-0" fill="none" aria-hidden="true">
+                <path
+                  d="M5 11.5C5 7.9 8.1 5 12 5C15.9 5 19 7.9 19 11.5C19 15.1 15.9 18 12 18C10.8 18 9.7 17.7 8.7 17.2L5.5 18.2L6.4 15.4C5.5 14.3 5 13 5 11.5Z"
+                  fill="#FFE8CC"
+                  stroke="#8C5A3C"
+                  strokeWidth="1.7"
                   strokeLinejoin="round"
                 />
+                <circle cx="9.6" cy="11.5" r="1" fill="#8C5A3C" />
+                <circle cx="12" cy="11.5" r="1" fill="#8C5A3C" />
+                <circle cx="14.4" cy="11.5" r="1" fill="#8C5A3C" />
               </svg>
-              <span className="mt-0.5 text-[11px] font-semibold leading-none text-[#4A2F23]">互动</span>
+              <span className="truncate text-[14px] font-semibold text-[#4A2F23]">
+                和{persona.name}聊聊今天…
+              </span>
             </button>
 
-            {/* Button #6 of 6: 手账 */}
-            <button
-              type="button"
-              onClick={() => {
-                cozyAudio.playTap();
-                onOpenHub();
-              }}
-              title="陪伴手账"
-              className="relative flex h-11 w-[48px] flex-col items-center justify-center rounded-2xl text-[#4A2F23] transition hover:bg-[#3E261C]/[0.06] active:scale-95"
-            >
-              <div className="relative">
+            <span className="h-5 w-px shrink-0 bg-[#4A2F23]/15" aria-hidden="true" />
+
+            {/* Right Cluster: 互动 (#5) & 手账 (#6) with Custom Hand-Drawn Illustration Icons */}
+            <div className="flex shrink-0 items-center gap-1 pr-1">
+              {/* Button #5 of 6: 互动 */}
+              <button
+                type="button"
+                onClick={() => {
+                  cozyAudio.playTap();
+                  onOpenInteract();
+                }}
+                title="小屋互动"
+                className="flex h-11 w-[48px] flex-col items-center justify-center rounded-2xl text-[#4A2F23] transition hover:bg-[#3E261C]/[0.06] active:scale-95"
+              >
                 <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" fill="none" aria-hidden="true">
-                  <rect
-                    x="5.5"
-                    y="4"
-                    width="13"
-                    height="16"
-                    rx="3"
-                    fill="#FFD9E2"
-                    stroke="#9E4B5E"
-                    strokeWidth="1.6"
-                  />
-                  <path d="M8.5 4V20" stroke="#9E4B5E" strokeWidth="1.4" />
                   <path
-                    d="M13.5 10.2C12.7 9.1 11 9.8 11.6 11.1C12 12 13.5 13 13.5 13C13.5 13 15 12 15.4 11.1C16 9.8 14.3 9.1 13.5 10.2Z"
-                    fill="#F46A8A"
+                    d="M12 3.8L14.2 8.6L19.4 9.2L15.5 12.7L16.6 17.8L12 15.2L7.4 17.8L8.5 12.7L4.6 9.2L9.8 8.6L12 3.8Z"
+                    fill="#FFD584"
+                    stroke="#B8621B"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
                   />
                 </svg>
-                {activeLoopsCount > 0 && (
-                  <span
-                    aria-label={`${activeLoopsCount} 项惦记的事`}
-                    className="-right-1 -top-0.5 absolute h-[7px] w-[7px] rounded-full bg-gradient-to-br from-amber-400 to-rose-500 ring-[1.5px] ring-[#FFF8F0]"
-                  />
-                )}
-              </div>
-              <span className="mt-0.5 text-[11px] font-semibold leading-none text-[#4A2F23]">手账</span>
-            </button>
+                <span className="mt-0.5 text-[11px] font-semibold leading-none text-[#4A2F23]">互动</span>
+              </button>
+
+              {/* Button #6 of 6: 手账 */}
+              <button
+                type="button"
+                onClick={() => {
+                  cozyAudio.playTap();
+                  onOpenHub();
+                }}
+                title="陪伴手账"
+                className="relative flex h-11 w-[48px] flex-col items-center justify-center rounded-2xl text-[#4A2F23] transition hover:bg-[#3E261C]/[0.06] active:scale-95"
+              >
+                <div className="relative">
+                  <svg viewBox="0 0 24 24" className="h-[19px] w-[19px]" fill="none" aria-hidden="true">
+                    <rect
+                      x="5.5"
+                      y="4"
+                      width="13"
+                      height="16"
+                      rx="3"
+                      fill="#FFD9E2"
+                      stroke="#9E4B5E"
+                      strokeWidth="1.6"
+                    />
+                    <path d="M8.5 4V20" stroke="#9E4B5E" strokeWidth="1.4" />
+                    <path
+                      d="M13.5 10.2C12.7 9.1 11 9.8 11.6 11.1C12 12 13.5 13 13.5 13C13.5 13 15 12 15.4 11.1C16 9.8 14.3 9.1 13.5 10.2Z"
+                      fill="#F46A8A"
+                    />
+                  </svg>
+                  {activeLoopsCount > 0 && (
+                    <span
+                      aria-label={`${activeLoopsCount} 项惦记的事`}
+                      className="-right-1 -top-0.5 absolute h-[7px] w-[7px] rounded-full bg-gradient-to-br from-amber-400 to-rose-500 ring-[1.5px] ring-[#FFF8F0]"
+                    />
+                  )}
+                </div>
+                <span className="mt-0.5 text-[11px] font-semibold leading-none text-[#4A2F23]">手账</span>
+              </button>
+            </div>
           </div>
-        </div>
-      </footer>
+        </footer>
+      )}
     </div>
   );
 };

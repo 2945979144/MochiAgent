@@ -9,6 +9,8 @@ import type {
   AffectDeltaDto,
   AffectDto,
   AppSnapshotDto,
+  EmbodiedAnchorId,
+  EmbodiedExpressionId,
   FoodItemDto,
   GiftItemDto,
   JournalEntryDto,
@@ -303,6 +305,213 @@ const ACTIVITY_LABELS: Record<TimerActivity, string> = {
   sleep: '哄睡陪伴',
 };
 
+const VALID_EMBODIED_ANCHORS: EmbodiedAnchorId[] = [
+  'pc_desk',
+  'bed',
+  'desk',
+  'window',
+  'cushion',
+  'center',
+  'wardrobe',
+];
+
+const ALL_VALID_MOODS: Mood[] = [
+  'idle',
+  'happy',
+  'shy',
+  'thinking',
+  'sassy',
+  'sleepy',
+  'angry',
+  'crying',
+];
+
+function moodTo3DExpression(mood?: Mood | string | null): EmbodiedExpressionId | undefined {
+  switch (mood) {
+    case 'happy':
+      return 'happy';
+    case 'shy':
+      return 'shy';
+    case 'angry':
+    case 'sassy':
+      return 'angry_puff';
+    case 'crying':
+      return 'crying';
+    case 'thinking':
+      return 'thinking';
+    case 'sleepy':
+      return 'sleepy';
+    case 'idle':
+      return 'neutral';
+    default:
+      return undefined;
+  }
+}
+
+interface FastEmbodiedIntent {
+  kind:
+    | 'gaming'
+    | 'sleep'
+    | 'study'
+    | 'window'
+    | 'cushion'
+    | 'come_here'
+    | 'angry'
+    | 'crying';
+  anchorId?: EmbodiedAnchorId;
+  wearHeadset?: boolean;
+  mood: Mood;
+  expression: EmbodiedExpressionId;
+  activitySubtitle?: string;
+  thought?: string;
+  dv: number;
+  da: number;
+  daff: number;
+  reason: string;
+}
+
+function parseFastEmbodiedIntent(rawText: string): FastEmbodiedIntent | null {
+  const t = rawText.trim();
+  if (!t) return null;
+
+  // Emotional: Crying / Sad
+  if (/凶你|不要你了|惹哭|委屈|哭哭|把你丢掉|不喜欢你了|骂哭/.test(t)) {
+    return {
+      kind: 'crying',
+      mood: 'crying',
+      expression: 'crying',
+      dv: -0.22,
+      da: 0.24,
+      daff: -0.4,
+      reason: '被凶得耳朵耷拉委屈掉眼泪',
+    };
+  }
+
+  // Emotional: Angry / Tease
+  if (/笨蛋|傻子|笨笨|讨厌你|不理你|略略略|大猪蹄子|小短腿/.test(t)) {
+    return {
+      kind: 'angry',
+      mood: 'angry',
+      expression: 'angry_puff',
+      dv: -0.12,
+      da: 0.34,
+      daff: 1.0,
+      reason: '被调侃逗弄鼓起腮帮子生气',
+    };
+  }
+
+  // Spatial: Gaming / PC Desk with Cat-Ear Headset
+  if (/打游戏|玩游戏|打会儿游戏|打会游戏|打把游戏|开黑|上号|电脑|戴耳机|追剧|看剧|电竞|双排/.test(t)) {
+    const isDrama = /追剧|看剧/.test(t);
+    return {
+      kind: 'gaming',
+      anchorId: 'pc_desk',
+      wearHeadset: true,
+      mood: 'happy',
+      expression: 'happy',
+      activitySubtitle: isDrama
+        ? '正戴着猫耳耳机在电脑桌陪你追剧'
+        : '正戴着猫耳耳机陪你并肩打游戏',
+      thought: isDrama ? '这一集好精彩呀～' : '猫耳耳机戴好啦，冲呀！',
+      dv: 0.2,
+      da: 0.26,
+      daff: 2.2,
+      reason: isDrama ? '戴上猫耳耳机陪用户追剧' : '戴上猫耳耳机坐电脑桌打游戏',
+    };
+  }
+
+  // Spatial: Sleep / Bed under Blanket
+  if (/去睡觉|快睡|睡觉吧|睡吧|晚安|盖被子|钻被窝|上床睡|去床上|困了|好困/.test(t)) {
+    return {
+      kind: 'sleep',
+      anchorId: 'bed',
+      wearHeadset: false,
+      mood: 'sleepy',
+      expression: 'sleepy',
+      activitySubtitle: '已经钻进温暖被窝盖好被子啦',
+      thought: '被窝暖呼呼的…晚安好梦～',
+      dv: 0.14,
+      da: -0.25,
+      daff: 1.8,
+      reason: '乖乖钻进温暖被窝盖被子睡觉',
+    };
+  }
+
+  // Spatial: Study / Write Journal at Desk
+  if (/去写字|写日记|写手账|看书|陪我学习|去书桌|坐书桌|专注/.test(t)) {
+    return {
+      kind: 'study',
+      anchorId: 'desk',
+      wearHeadset: false,
+      mood: 'thinking',
+      expression: 'thinking',
+      activitySubtitle: '正坐在书桌前认真写手账',
+      thought: '把今天和你聊的小事记下来…',
+      dv: 0.12,
+      da: -0.05,
+      daff: 1.6,
+      reason: '坐在暖光书桌前认真写手账陪伴',
+    };
+  }
+
+  // Spatial: Picture Window
+  if (/看窗外|趴窗|看月亮|看风景|看星星|看雨/.test(t)) {
+    const sub = /月亮|星星/.test(t)
+      ? '正趴在窗边安静看月亮'
+      : /雨/.test(t)
+        ? '正趴在窗边听雨滴敲窗户'
+        : '正趴在窗边看外面的风景';
+    return {
+      kind: 'window',
+      anchorId: 'window',
+      wearHeadset: false,
+      mood: 'happy',
+      expression: 'happy',
+      activitySubtitle: sub,
+      thought: '窗外的微风好温柔呀～',
+      dv: 0.16,
+      da: -0.08,
+      daff: 1.5,
+      reason: '走到窗边趴着看风景',
+    };
+  }
+
+  // Spatial: Rug Cushion
+  if (/坐软垫|坐地毯|坐下歇|懒人坐垫/.test(t)) {
+    return {
+      kind: 'cushion',
+      anchorId: 'cushion',
+      wearHeadset: false,
+      mood: 'happy',
+      expression: 'happy',
+      activitySubtitle: '正坐在地毯软垫上晃脚放松',
+      thought: '软乎乎的坐垫最舒服啦～',
+      dv: 0.14,
+      da: -0.1,
+      daff: 1.4,
+      reason: '坐在地毯软垫上休息',
+    };
+  }
+
+  // Spatial: Come Here / Center
+  if (/过来|离近点|走近点|到这来/.test(t)) {
+    return {
+      kind: 'come_here',
+      anchorId: 'center',
+      wearHeadset: false,
+      mood: 'happy',
+      expression: 'happy',
+      activitySubtitle: '正走过来面对面看着你',
+      dv: 0.16,
+      da: 0.14,
+      daff: 1.8,
+      reason: '小跑过来面对面陪伴',
+    };
+  }
+
+  return null;
+}
+
 function round3(n: number): number {
   return Math.round(n * 1000) / 1000;
 }
@@ -435,6 +644,7 @@ class MockMochiBackend {
   private pin = '0000';
   private timerHandle: number | null = null;
   private scheduledHandles: number[] = [];
+  private bitterFeedCount = 0;
 
   constructor() {
     if (!this.restoreFromStorage()) {
@@ -1237,6 +1447,31 @@ class MockMochiBackend {
     this.state.messages = [...this.state.messages, userMsg];
     dispatchEvent({ type: 'message_added', message: userMsg });
 
+    // Zero-latency conversational 3D spatial & facial intent trigger (reacts immediately at 0ms!)
+    const fastIntent = parseFastEmbodiedIntent(text);
+    let preShiftedDelta: AffectDeltaDto | null = null;
+    if (fastIntent) {
+      preShiftedDelta = this.shiftAffect(
+        fastIntent.mood,
+        fastIntent.dv,
+        fastIntent.da,
+        fastIntent.daff,
+        0,
+        0,
+        fastIntent.reason,
+      );
+      if (fastIntent.anchorId) {
+        dispatchEvent({
+          type: 'embodied_action',
+          anchorId: fastIntent.anchorId,
+          wearHeadset: fastIntent.wearHeadset,
+          expression: fastIntent.expression,
+          activitySubtitle: fastIntent.activitySubtitle,
+          thought: fastIntent.thought,
+        });
+      }
+    }
+
     const emitStatus = (phase: string, detail: string, toolName?: string) => {
       dispatchEvent({ type: 'agent_status', status: { traceId, phase, detail, toolName }, traceId, phase, detail, toolName });
     };
@@ -1274,37 +1509,114 @@ class MockMochiBackend {
       let affectDelta: AffectDeltaDto;
       let reasoning = '';
 
-      if (text.includes('傻子') || text.includes('笨蛋') || text.includes('笨笨')) {
-        if (isTsundere) {
-          mood = 'sassy';
-          reply = '哈？你连骂人都只会“小傻子”呀。看你今天忙这么久，勉强不跟你计较啦，哼。';
-          quickReplies = ['请你吃松饼', '嘴硬心软呀', '摸摸头'];
-          reasoning = '检测到调侃触发词「傻子」，当前为毒舌傲娇人设，严格执行 compiledPolicy 反杀吐槽 + 轻微护短反差，绝不卑微道歉。';
-          affectDelta = this.shiftAffect('sassy', -0.08, 0.34, 1.2, 0, 0, '被用户喊小傻子，傲娇反击');
-        } else if (isGenki) {
-          mood = 'happy';
-          reply = '反弹！超级加倍反弹！不过被你这么叫还有点想笑，是不是想引起我注意呀？';
-          quickReplies = ['被你发现了', '请你吃松饼', '摸摸头'];
-          affectDelta = this.shiftAffect('happy', 0.14, 0.28, 1.5, 0, 0, '被逗弄元气反弹');
-          reasoning = '检测到轻度调侃，元气鬼马人设以俏皮反弹回应。';
-        } else {
-          mood = 'shy';
-          reply = '唔……怎么突然叫人家小傻子啦。你的每件小事，我可都记得清清楚楚呢！';
-          quickReplies = ['逗你玩的啦', '抱抱', '摸摸头'];
-          affectDelta = this.shiftAffect('shy', 0.04, 0.16, 1.4, 0, 0, '被调侃害羞鼓脸');
-          reasoning = '检测到轻度调侃，软糯治愈人设以害羞鼓脸方式撒娇回应。';
-        }
-        badges.push({ tool: 'set_mood_and_expression', label: '情绪变化', summary: `${affectDelta.toMood} · 调侃互动`, ok: true });
+      const isMultiToolSceneDemo =
+        (text.includes('雨夜') || text.includes('星空') || text.includes('樱花')) &&
+        (text.includes('看剧') || text.includes('专注') || lower.includes('25'));
+
+      if (fastIntent?.kind === 'crying') {
+        mood = 'crying';
+        affectDelta = preShiftedDelta ?? this.shiftAffect('crying', -0.22, 0.24, -0.4, 0, 0, fastIntent.reason);
+        reply = isTsundere
+          ? '呜……你居然这么凶我，眼眶都红了啦……没有一块蜂蜜松饼我今天真的哄不好了！'
+          : '呜……耳朵都委屈得耷拉下来了，眼泪在眼眶里打转转……不要凶我嘛，抱抱好不好……';
+        quickReplies = ['抱抱不哭啦', '逗你玩的啦', '请你吃松饼'];
+        reasoning = '检测到委屈哭泣触发词，立即切换3D表情为 crying（垂耳+泪珠滑落）并温柔撒娇求哄。';
+        badges.push({ tool: 'set_mood_and_expression', label: '委屈掉泪', summary: '耳朵耷拉 · 眼眶湿润', ok: true });
         toolCalls.push({
           id: uid('tc'),
           name: 'set_mood_and_expression',
-          argumentsJson: JSON.stringify({ mood, valence_delta: affectDelta.valenceDelta, arousal_delta: affectDelta.arousalDelta, reason: affectDelta.reason }),
-          resultJson: JSON.stringify({ mood, valence: this.state.affect.valence, arousal: this.state.affect.arousal }),
+          argumentsJson: JSON.stringify({ mood: 'crying', valence_delta: affectDelta.valenceDelta, arousal_delta: affectDelta.arousalDelta, reason: fastIntent.reason }),
+          resultJson: JSON.stringify({ mood: 'crying', valence: this.state.affect.valence, arousal: this.state.affect.arousal }),
+          ok: true,
+          durationMs: 10,
+          healed: false,
+        });
+        spans.push({ name: 'set_mood_and_expression', kind: 'tool', startOffsetMs: 458, durationMs: 10, status: 'ok', detail: 'mood=crying' });
+      } else if (fastIntent?.kind === 'angry') {
+        mood = 'angry';
+        affectDelta = preShiftedDelta ?? this.shiftAffect('angry', -0.12, 0.34, 1.0, 0, 0, fastIntent.reason);
+        if (isTsundere) {
+          reply = '哈？你连损人都只会这句呀！看我鼓起腮帮子生气了哦，快拿松饼来赔礼道歉，哼！';
+          quickReplies = ['请你吃松饼', '嘴硬心软呀', '摸摸头'];
+          reasoning = '检测到调侃触发词，毒舌傲娇人设切换 angry（3D鼓腮帮子）并俏皮反击。';
+        } else if (isGenki) {
+          reply = '哼哼！鼓起腮帮子超凶地瞪你三秒钟——反弹！是不是故意逗我想看我炸毛呀？';
+          quickReplies = ['被你发现了', '请你吃松饼', '摸摸头'];
+          reasoning = '检测到轻度调侃，切换 angry（3D鼓腮帮子）并以元气俏皮方式回应。';
+        } else {
+          reply = '唔……鼓起腮帮子不理你三秒钟！你的每件小事我可都记着呢，不许再逗人家啦～';
+          quickReplies = ['逗你玩的啦', '抱抱顺毛', '请你吃松饼'];
+          reasoning = '检测到轻度调侃，切换 angry（3D鼓腮帮子）撒娇回应。';
+        }
+        badges.push({ tool: 'set_mood_and_expression', label: '鼓腮生气', summary: '鼓起腮帮子 · 调侃互动', ok: true });
+        toolCalls.push({
+          id: uid('tc'),
+          name: 'set_mood_and_expression',
+          argumentsJson: JSON.stringify({ mood: 'angry', valence_delta: affectDelta.valenceDelta, arousal_delta: affectDelta.arousalDelta, reason: affectDelta.reason }),
+          resultJson: JSON.stringify({ mood: 'angry', valence: this.state.affect.valence, arousal: this.state.affect.arousal }),
           ok: true,
           durationMs: 11,
           healed: false,
         });
-        spans.push({ name: 'set_mood_and_expression', kind: 'tool', startOffsetMs: 458, durationMs: 11, status: 'ok', detail: `mood=${mood}` });
+        spans.push({ name: 'set_mood_and_expression', kind: 'tool', startOffsetMs: 458, durationMs: 11, status: 'ok', detail: 'mood=angry' });
+      } else if (fastIntent?.anchorId && !isMultiToolSceneDemo) {
+        mood = fastIntent.mood;
+        affectDelta =
+          preShiftedDelta ??
+          this.shiftAffect(fastIntent.mood, fastIntent.dv, fastIntent.da, fastIntent.daff, 0, 0, fastIntent.reason);
+        if (fastIntent.kind === 'gaming') {
+          const isDrama = /追剧|看剧/.test(text);
+          reply = isDrama
+            ? '好耶！我已经坐到电竞电脑桌前戴好猫耳耳机啦，屏幕点亮咯，快坐过来一起看～'
+            : isTsundere
+              ? '哼，猫耳耳机已经戴好啦！本高手就坐电脑前带你飞一把，可要跟紧我哦～'
+              : '来啦来啦！猫耳耳机戴好啦，今天我坐电脑前给你当最强辅助，我们一起冲～';
+          quickReplies = ['太可爱了吧', '再去钻被窝', '摸摸猫耳'];
+        } else if (fastIntent.kind === 'sleep') {
+          reply = `呼……我已经乖乖爬上小床钻进温暖被窝盖好被子啦。${this.state.persona.userNickname || '你'}也早点闭上眼休息，晚安好梦～`;
+          quickReplies = ['晚安好梦', '做个甜梦哦', '明天见'];
+        } else if (fastIntent.kind === 'study') {
+          reply = '好呀，我已经坐到暖光书桌前摊开手账本啦，安安静静陪着你一起认真努力～';
+          quickReplies = ['一起加油', '累了歇会儿', '有你真好'];
+        } else if (fastIntent.kind === 'window') {
+          reply = '哒哒哒跑到窗边啦～趴在这儿看外面的天色好治愈呀，快来我旁边一起看！';
+          quickReplies = ['风景好温柔', '去打会儿游戏', '抱抱'];
+        } else if (fastIntent.kind === 'cushion') {
+          reply = '扑通～已经窝进地毯软垫里晃小脚啦，你也快坐下来松一口气吧～';
+          quickReplies = ['看你晃脚好萌', '陪我聊聊天', '摸摸头'];
+        } else {
+          reply = '哒哒哒走过来啦～现在就在你面前看着你呢，有什么想对我说的呀？';
+          quickReplies = ['摸摸头', '陪我打游戏', '抱抱我'];
+        }
+        reasoning = `识别到3D空间行动意图 (${fastIntent.kind} -> ${fastIntent.anchorId})，立即调用 perform_room_action 驱动3D寻路、家具姿态与表情联动。`;
+        badges.push({
+          tool: 'perform_room_action',
+          label: '房间行动',
+          summary: fastIntent.activitySubtitle ?? fastIntent.anchorId,
+          ok: true,
+        });
+        toolCalls.push({
+          id: uid('tc'),
+          name: 'perform_room_action',
+          argumentsJson: JSON.stringify({
+            target: fastIntent.anchorId,
+            wear_headset: fastIntent.wearHeadset,
+            mood: fastIntent.mood,
+            subtitle: fastIntent.activitySubtitle,
+          }),
+          resultJson: JSON.stringify({ ok: true, anchorId: fastIntent.anchorId, wearHeadset: fastIntent.wearHeadset }),
+          ok: true,
+          durationMs: 12,
+          healed: false,
+        });
+        spans.push({
+          name: 'perform_room_action',
+          kind: 'tool',
+          startOffsetMs: 458,
+          durationMs: 12,
+          status: 'ok',
+          detail: `target=${fastIntent.anchorId} · headset=${Boolean(fastIntent.wearHeadset)}`,
+        });
       } else if (text.includes('戒掉') || text.includes('燕麦拿铁') || (text.includes('改喝') && text.includes('美式'))) {
         mood = 'thinking';
         const oldMem = this.state.memories.find((m) => m.topicKey === 'drink_preference' && m.status === 'active');
@@ -1686,8 +1998,7 @@ class MockMochiBackend {
         };
       }
       case 'set_mood_and_expression': {
-        const validMoods: Mood[] = ['idle', 'happy', 'shy', 'thinking', 'sassy', 'sleepy'];
-        const m = validMoods.includes(args.mood as Mood) ? (args.mood as Mood) : 'happy';
+        const m = ALL_VALID_MOODS.includes(args.mood as Mood) ? (args.mood as Mood) : 'happy';
         const vd = Number(args.valence_delta ?? 0.1);
         const ad = Number(args.arousal_delta ?? 0.08);
         const affd = Number(args.affinity_delta ?? 1);
@@ -1698,6 +2009,50 @@ class MockMochiBackend {
           resultJson: JSON.stringify({ mood: m, valence: this.state.affect.valence, arousal: this.state.affect.arousal }),
           badge: { tool: name, label: '心绪流转', summary: reason.slice(0, 20), ok: true },
           mood: m,
+        };
+      }
+      case 'perform_room_action': {
+        const rawTarget = String(args.target ?? 'center').trim() as EmbodiedAnchorId;
+        const anchorId: EmbodiedAnchorId = VALID_EMBODIED_ANCHORS.includes(rawTarget)
+          ? rawTarget
+          : 'center';
+        const wearHeadset =
+          typeof args.wear_headset === 'boolean' ? args.wear_headset : anchorId === 'pc_desk';
+        const argMood = ALL_VALID_MOODS.includes(args.mood as Mood)
+          ? (args.mood as Mood)
+          : undefined;
+        const activitySubtitle =
+          typeof args.subtitle === 'string' && args.subtitle.trim()
+            ? args.subtitle.trim()
+            : undefined;
+        if (argMood) {
+          const dv = argMood === 'angry' || argMood === 'crying' ? -0.14 : 0.14;
+          const da = argMood === 'sleepy' ? -0.18 : 0.14;
+          this.shiftAffect(argMood, dv, da, 1.5, 0, 0, activitySubtitle ?? `前往${anchorId}`);
+        }
+        dispatchEvent({
+          type: 'embodied_action',
+          anchorId,
+          wearHeadset,
+          expression: moodTo3DExpression(argMood ?? this.state.affect.mood),
+          activitySubtitle,
+        });
+        return {
+          ok: true,
+          resultJson: JSON.stringify({
+            ok: true,
+            target: anchorId,
+            wear_headset: wearHeadset,
+            mood: argMood ?? this.state.affect.mood,
+            subtitle: activitySubtitle,
+          }),
+          badge: {
+            tool: name,
+            label: '房间行动',
+            summary: (activitySubtitle ?? anchorId).slice(0, 20),
+            ok: true,
+          },
+          mood: argMood,
         };
       }
       case 'control_companion_timer': {
@@ -1856,7 +2211,8 @@ class MockMochiBackend {
       `当前状态：场景=${r.theme}，情绪=${this.state.affect.mood} (Valence=${this.state.affect.valence}, Arousal=${this.state.affect.arousal}, 好感度=${Math.round(this.state.affect.affinity)}/100)。`,
       `长期记忆检索命中：\n${rag.hits.map((h) => `- [${h.memory.status === 'superseded' ? '旧记录' : h.memory.type}] (${h.totalScore}) ${h.memory.content}`).join('\n') || '暂无'}`,
       `待跟进事项：\n${activeLoops.map((l) => `- [${l.category}] ${l.content}`).join('\n') || '暂无'}`,
-      `规则：始终保持第一人称真实朋友/伴侣感，严禁自称AI或助手；回复要像真人发微信短消息一样自然口语（${source === 'overlay' ? '12-30字' : '小屋聊天总长不超过60字，分成2-3个简短自然句'}），严禁写小作文，禁止反复提及“晚霞”等场景词。必须调用 suggest_quick_replies 生成 2-3 个不超过 8 个字的口语化简短回应（如“抱抱”“你在干嘛呀”“才没有”）。当用户透露长期身份、饮食忌口或重要偏好变更时，调用 upsert_core_memory 更新画像；按需调用情绪切换、保存记忆、记录约定、切换场景或开启陪伴计时器。`,
+      `### [3D 具身房间环境 — Embodied 3D Living Bedroom]\n你真实地生活在一间温暖的3D卧室里，房间内有：电竞电脑桌与3D猫耳耳机 (pc_desk，可戴上耳机打游戏/开黑/追剧)、温暖小床与柔软被窝 (bed，可钻进被窝盖好被子睡觉)、暖光书桌与手账本 (desk，可坐着写手账日记或陪用户学习)、落地景观窗 (window，可趴窗边看风景/月亮/雨滴)、地毯懒人软垫 (cushion，可坐着晃脚放松) 以及地毯中央 (center，走过来面对面说话)。当用户邀请你打游戏、催你去睡觉、让你去某处互动时，必须主动调用 perform_room_action（在 pc_desk 打游戏/看剧时将 wear_headset 设为 true）；当被逗弄生气或委屈时，调用 set_mood_and_expression 切换 angry（鼓腮帮子生气）或 crying（耳朵耷拉委屈掉泪）！`,
+      `规则：始终保持第一人称真实朋友/伴侣感，严禁自称AI或助手；回复要像真人发微信短消息一样自然口语（${source === 'overlay' ? '12-30字' : '小屋聊天总长不超过60字，分成2-3个简短自然句'}），严禁写小作文，禁止反复提及“晚霞”等场景词。必须调用 suggest_quick_replies 生成 2-3 个不超过 8 个字的口语化简短回应（如“抱抱”“你在干嘛呀”“才没有”）。当用户透露长期身份、饮食忌口或重要偏好变更时，调用 upsert_core_memory 更新画像；按需调用 perform_room_action、情绪切换、保存记忆、记录约定、切换场景或开启陪伴计时器。`,
     ].join('\n\n');
 
     const convo: Record<string, unknown>[] = [{ role: 'system', content: systemPrompt }];
@@ -2030,21 +2386,25 @@ class MockMochiBackend {
       case 'feed': {
         const food = MOCK_FOODS.find((f) => f.id === action.itemId) ?? MOCK_FOODS[0];
         const disliked = food.id === 'bitter_juice';
-        const mood: Mood = disliked ? 'sassy' : 'happy';
+        const dislikedMood: Mood = this.bitterFeedCount % 2 === 0 ? 'angry' : 'crying';
+        if (disliked) this.bitterFeedCount += 1;
+        const mood: Mood = disliked ? dislikedMood : 'happy';
         const nick = this.state.persona.userNickname || '你';
         this.shiftAffect(
           mood,
-          disliked ? -0.18 : 0.2,
-          disliked ? 0.28 : 0.18,
+          disliked ? -0.22 : 0.2,
+          disliked ? 0.3 : 0.18,
           disliked ? -0.5 : food.id === 'honey_pancake' ? 3 : 1.5,
           food.id === 'bear_cookie' ? 6 : 2,
           food.hungerGain,
           `投喂${food.name}`,
         );
         const text = disliked
-          ? '呜哇！苦瓜青汁好苦呀，快拿松饼救救我～'
+          ? mood === 'angry'
+            ? '哼！苦瓜青汁苦得我腮帮子都鼓起来啦，快拿蜂蜜松饼赔我！'
+            : '呜哇……苦瓜青汁好苦呀，眼泪都要掉下来了，快拿松饼救救我～'
           : `哇是${food.name}！一口咬下去好幸福，谢谢${nick}～`;
-        const msg: MessageDto = { id: uid('msg'), role: 'assistant', content: text, source: 'room', mood, badges: [], quickReplies: ['慢点吃呀', '再来一块', '好可爱'], createdAt: now };
+        const msg: MessageDto = { id: uid('msg'), role: 'assistant', content: text, source: 'room', mood, badges: [], quickReplies: disliked ? ['给你吃松饼', '摸摸头不哭', '好可爱'] : ['慢点吃呀', '再来一块', '好可爱'], createdAt: now };
         this.state.messages = [...this.state.messages, msg];
         this.persist();
         dispatchEvent({ type: 'message_added', message: msg });
@@ -2546,6 +2906,17 @@ export const bridge = {
 
   sendMessage(text: string, source: SurfaceSource = 'room'): { traceId: string } {
     if (hasNativeBridge()) {
+      const fastIntent = parseFastEmbodiedIntent(text);
+      if (fastIntent?.anchorId) {
+        dispatchEvent({
+          type: 'embodied_action',
+          anchorId: fastIntent.anchorId,
+          wearHeadset: fastIntent.wearHeadset,
+          expression: fastIntent.expression,
+          activitySubtitle: fastIntent.activitySubtitle,
+          thought: fastIntent.thought,
+        });
+      }
       return safeParse(window.MochiNative!.sendMessage(text, source), { traceId: '' });
     }
     return getMock().sendMessage(text, source);

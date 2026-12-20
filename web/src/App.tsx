@@ -14,8 +14,8 @@ import { PolaroidModal } from './components/PolaroidModal';
 import { RoomStage } from './components/RoomStage';
 import { SettingsModal, type ConnectionTestResult } from './components/SettingsModal';
 import { SoulSyncOverlay, type SoulSyncState } from './components/SoulSyncOverlay';
-import { VoiceCallModal } from './components/VoiceCallModal';
 import { pickWhileAwayStory, WhileAwayCard, type WhileAwayInfo } from './components/WhileAwayCard';
+import { loadVoiceGatewayPrefs, speakViaGateway, stopGatewayTts } from './gateway';
 import { getDayPeriodByHour, getDefaultThemeByHour } from './utils';
 import {
   activateMochiPlus,
@@ -65,6 +65,7 @@ interface ProactiveBannerState {
 }
 
 const DEV_MODE_STORAGE_KEY = 'mochi_dev_mode_v1';
+const AUTO_TTS_STORAGE_KEY = 'mochi_auto_tts_v1';
 const LAST_VISIT_STORAGE_KEY = 'mochi_last_visit_at_v1';
 const MANUAL_THEME_STORAGE_KEY = 'mochi_manual_theme_v2';
 const LEGACY_MANUAL_THEME_KEY = 'mochi_manual_theme_v1';
@@ -130,8 +131,38 @@ export const App: React.FC = () => {
   const [brainRagQuery, setBrainRagQuery] = useState<string>('');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [voiceOpen, setVoiceOpen] = useState(false);
+  const [ttsEnabled, setTtsEnabled] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(AUTO_TTS_STORAGE_KEY) !== '0';
+    } catch {
+      return true;
+    }
+  });
   const [polaroidOpen, setPolaroidOpen] = useState(false);
   const [plusOpen, setPlusOpen] = useState(false);
+
+  const voiceOpenRef = useRef(voiceOpen);
+  voiceOpenRef.current = voiceOpen;
+  const ttsEnabledRef = useRef(ttsEnabled);
+  ttsEnabledRef.current = ttsEnabled;
+  const onboardedRef = useRef(snapshot.onboarded !== false);
+  onboardedRef.current = snapshot.onboarded !== false;
+  const lastAutoSpokenIdRef = useRef<string | null>(null);
+
+  const handleToggleTts = useCallback(() => {
+    setTtsEnabled((prev) => {
+      const next = !prev;
+      if (!next) {
+        stopGatewayTts();
+      }
+      try {
+        localStorage.setItem(AUTO_TTS_STORAGE_KEY, next ? '1' : '0');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
 
   // Commercial economy & ambient soundscape
   const [economy, setEconomy] = useState<EconomyState>(() => loadEconomy());
@@ -400,6 +431,21 @@ export const App: React.FC = () => {
           if (!msg) break;
           if (msg.role === 'assistant') {
             setStreamingText('');
+            // When not in InSceneVoiceDock (which manages its own call TTS),
+            // auto-speak assistant replies when TTS toggle is active so Mochi's 3D mouth lip-syncs!
+            if (
+              !voiceOpenRef.current &&
+              ttsEnabledRef.current &&
+              onboardedRef.current &&
+              lastAutoSpokenIdRef.current !== msg.id
+            ) {
+              lastAutoSpokenIdRef.current = msg.id;
+              const prefs = loadVoiceGatewayPrefs();
+              void speakViaGateway(msg.content, {
+                provider: prefs.ttsProvider,
+                voice: prefs.ttsVoice,
+              });
+            }
           }
           setSnapshot((prev) => {
             if (prev.messages.some((m) => m.id === msg.id)) return prev;
@@ -618,6 +664,7 @@ export const App: React.FC = () => {
   const handleSendMessage = useCallback((text: string) => {
     const clean = text.trim();
     if (!clean) return;
+    stopGatewayTts();
     try {
       if (localStorage.getItem(SKIPPED_NICK_STORAGE_KEY) === 'await_reply') {
         localStorage.setItem(SKIPPED_NICK_STORAGE_KEY, 'done');
@@ -840,6 +887,9 @@ export const App: React.FC = () => {
             pushToast(playing ? '已开启小屋环境声音' : '已关闭小屋环境声音', 'info');
           }}
           onLongPressGreeting={() => handleToggleDevMode()}
+          voiceOpen={voiceOpen}
+          ttsEnabled={ttsEnabled}
+          onToggleTts={handleToggleTts}
           onOpenVoice={() => {
             setChatOpen(false);
             setInteractOpen(false);
@@ -848,6 +898,8 @@ export const App: React.FC = () => {
             setHubOpen(false);
             setVoiceOpen(true);
           }}
+          onCloseVoice={() => setVoiceOpen(false)}
+          onSendVoiceText={handleSendMessage}
           onOpenPolaroid={() => {
             setInteractOpen(false);
             setDressOpen(false);
@@ -855,6 +907,7 @@ export const App: React.FC = () => {
           }}
           onOpenPlus={() => setPlusOpen(true)}
           onOpenChat={() => {
+            setVoiceOpen(false);
             setFeedTrayOpen(false);
             setDressOpen(false);
             setChatOpen(true);
@@ -1086,20 +1139,6 @@ export const App: React.FC = () => {
           info={whileAwayInfo}
           petName={snapshot.persona.name}
           onDismiss={() => setWhileAwayInfo(null)}
-        />
-
-        {/* Face-to-Face Live Voice Call (P2-1) */}
-        <VoiceCallModal
-          open={voiceOpen}
-          snapshot={snapshot}
-          agentStatus={agentStatus}
-          streamingText={streamingText}
-          equippedHeadwear={economy.equippedHeadwear}
-          equippedProp={economy.equippedProp}
-          onClose={() => setVoiceOpen(false)}
-          onSendVoiceText={(text) => {
-            bridge.sendMessage(text, 'room');
-          }}
         />
 
         {/* Polaroid Social Keepsake Creator (P2-2) */}

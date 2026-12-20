@@ -1,4 +1,4 @@
-export type Mood = 'idle' | 'happy' | 'shy' | 'thinking' | 'sassy' | 'sleepy';
+export type Mood = 'idle' | 'happy' | 'shy' | 'thinking' | 'sassy' | 'sleepy' | 'angry' | 'crying';
 export type RoomTheme = 'sunset' | 'sakura' | 'starry' | 'rainy';
 export type OutfitId = 'classic_cream' | 'berry_pink' | 'lavender_night';
 export type HeadwearId = 'none' | 'sakura_clip' | 'honey_crown' | 'daisy_pin';
@@ -349,26 +349,53 @@ export interface AgentStatusEvent {
   toolName?: string;
 }
 
-export interface MochiEvent {
-  type:
-    | 'snapshot'
-    | 'agent_status'
-    | 'agent_token'
-    | 'message_added'
-    | 'affect_updated'
-    | 'room_updated'
-    | 'timer_tick'
-    | 'trace_updated'
-    | 'memory_updated'
-    | 'core_memory_updated'
-    | 'journal_updated'
-    | 'proactive_fired'
-    | 'proactive_scheduled'
-    | 'sync_progress'
-    | 'overlay_updated'
-    | 'connection_test'
-    | 'native_speech'
-    | 'native_tts'
-    | 'toast';
-  [key: string]: unknown;
-}
+export type EmbodiedAnchorId =
+  | 'center'
+  | 'desk'
+  | 'pc_desk'
+  | 'bed'
+  | 'window'
+  | 'cushion'
+  | 'wardrobe';
+
+export type EmbodiedExpressionId =
+  | 'neutral'
+  | 'happy'
+  | 'shy'
+  | 'angry_puff'
+  | 'crying'
+  | 'thinking'
+  | 'sleepy';
+
+export type MochiEvent =
+  | {
+      type: 'embodied_action';
+      anchorId: 'center' | 'desk' | 'pc_desk' | 'bed' | 'window' | 'cushion' | 'wardrobe';
+      wearHeadset?: boolean;
+      expression?: 'neutral' | 'happy' | 'shy' | 'angry_puff' | 'crying' | 'thinking' | 'sleepy';
+      activitySubtitle?: string;
+      thought?: string;
+    }
+  | {
+      type:
+        | 'snapshot'
+        | 'agent_status'
+        | 'agent_token'
+        | 'message_added'
+        | 'affect_updated'
+        | 'room_updated'
+        | 'timer_tick'
+        | 'trace_updated'
+        | 'memory_updated'
+        | 'core_memory_updated'
+        | 'journal_updated'
+        | 'proactive_fired'
+        | 'proactive_scheduled'
+        | 'sync_progress'
+        | 'overlay_updated'
+        | 'connection_test'
+        | 'native_speech'
+        | 'native_tts'
+        | 'toast';
+      [key: string]: unknown;
+    };
