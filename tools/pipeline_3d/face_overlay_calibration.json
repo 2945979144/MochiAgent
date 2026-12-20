@@ -1,185 +1,269 @@
 {
   "classic": {
     "variant": "classic",
-    "skin_hex": "#FFEAD2",
-    "skin_srgb": [
-      1.0,
-      0.9176,
-      0.8235
+    "face_mode": "DIRECT_OPAQUE_MAT_MOCHIFACE_V2_1_PAIMON",
+    "skin_hex": "#FFF0E2",
+    "z_chin": 0.548,
+    "z_forehead": 0.775,
+    "u_half_width": 0.15,
+    "canvas_size": [
+      1024,
+      1024
     ],
-    "inpainted_mouth_texels": 73,
-    "face_cx": -0.0014609843492507935,
-    "x_half": 0.12867805217542955,
-    "z_face_bot": 0.5669305789761427,
-    "z_face_top": 0.7543860237772873,
+    "canvas_eye_r_px": [
+      306,
+      536
+    ],
+    "canvas_eye_l_px": [
+      718,
+      536
+    ],
+    "canvas_eye_half_size_px": [
+      142,
+      152
+    ],
+    "canvas_eyebrow_y_range_px": [
+      358,
+      386
+    ],
+    "canvas_nose_px": [
+      512,
+      668
+    ],
+    "canvas_blush_px": [
+      [
+        205,
+        688
+      ],
+      [
+        819,
+        688
+      ]
+    ],
+    "canvas_mouth_px": [
+      512,
+      768
+    ],
+    "uv_gltf_eye_r_viewer_left": [
+      0.2988,
+      0.5234
+    ],
+    "uv_gltf_eye_l_viewer_right": [
+      0.7012,
+      0.5234
+    ],
+    "uv_gltf_nose": [
+      0.5,
+      0.6523
+    ],
+    "uv_gltf_mouth": [
+      0.5,
+      0.75
+    ],
+    "uv_blender_eye_r_viewer_left": [
+      0.2988,
+      0.4766
+    ],
+    "uv_blender_eye_l_viewer_right": [
+      0.7012,
+      0.4766
+    ],
+    "uv_blender_mouth": [
+      0.5,
+      0.25
+    ],
     "mouth_3d": [
-      -0.0009,
-      -0.1002,
-      0.6129
+      0.0,
+      -0.12,
+      0.6047
     ],
     "eye_r_3d": [
-      -0.0812,
-      -0.0739,
-      0.6896
+      -0.0604,
+      -0.112,
+      0.6562
     ],
     "eye_l_3d": [
-      0.0783,
-      -0.0743,
-      0.6898
-    ],
-    "uv_mouth": [
-      0.5023,
-      0.245
-    ],
-    "uv_eye_r_viewer_left": [
-      0.19,
-      0.6547
-    ],
-    "uv_eye_l_viewer_right": [
-      0.81,
-      0.6553
-    ],
-    "uv_eye_r_bounds": [
-      [
-        0.0394,
-        0.4111
-      ],
-      [
-        0.3269,
-        0.8379
-      ]
-    ],
-    "uv_eye_l_bounds": [
-      [
-        0.6844,
-        0.4005
-      ],
-      [
-        0.9797,
-        0.8379
-      ]
+      0.0604,
+      -0.112,
+      0.6562
     ]
   },
   "berry": {
     "variant": "berry",
-    "skin_hex": "#FFEBD2",
-    "skin_srgb": [
-      1.0,
-      0.9216,
-      0.8235
+    "face_mode": "DIRECT_OPAQUE_MAT_MOCHIFACE_V2_1_PAIMON",
+    "skin_hex": "#FFF0E2",
+    "z_chin": 0.548,
+    "z_forehead": 0.775,
+    "u_half_width": 0.15,
+    "canvas_size": [
+      1024,
+      1024
     ],
-    "inpainted_mouth_texels": 59,
-    "face_cx": 0.004427406936883926,
-    "x_half": 0.13309726191143836,
-    "z_face_bot": 0.574326423610129,
-    "z_face_top": 0.7591165231495368,
+    "canvas_eye_r_px": [
+      306,
+      536
+    ],
+    "canvas_eye_l_px": [
+      718,
+      536
+    ],
+    "canvas_eye_half_size_px": [
+      142,
+      152
+    ],
+    "canvas_eyebrow_y_range_px": [
+      358,
+      386
+    ],
+    "canvas_nose_px": [
+      512,
+      668
+    ],
+    "canvas_blush_px": [
+      [
+        205,
+        688
+      ],
+      [
+        819,
+        688
+      ]
+    ],
+    "canvas_mouth_px": [
+      512,
+      768
+    ],
+    "uv_gltf_eye_r_viewer_left": [
+      0.2988,
+      0.5234
+    ],
+    "uv_gltf_eye_l_viewer_right": [
+      0.7012,
+      0.5234
+    ],
+    "uv_gltf_nose": [
+      0.5,
+      0.6523
+    ],
+    "uv_gltf_mouth": [
+      0.5,
+      0.75
+    ],
+    "uv_blender_eye_r_viewer_left": [
+      0.2988,
+      0.4766
+    ],
+    "uv_blender_eye_l_viewer_right": [
+      0.7012,
+      0.4766
+    ],
+    "uv_blender_mouth": [
+      0.5,
+      0.25
+    ],
     "mouth_3d": [
-      -0.0005,
-      -0.1039,
-      0.6196
+      0.0,
+      -0.12,
+      0.6047
     ],
     "eye_r_3d": [
-      -0.0781,
-      -0.0807,
-      0.6957
+      -0.0604,
+      -0.112,
+      0.6562
     ],
     "eye_l_3d": [
-      0.0869,
-      -0.0805,
-      0.695
-    ],
-    "uv_mouth": [
-      0.4816,
-      0.245
-    ],
-    "uv_eye_r_viewer_left": [
-      0.19,
-      0.6569
-    ],
-    "uv_eye_l_viewer_right": [
-      0.81,
-      0.6531
-    ],
-    "uv_eye_r_bounds": [
-      [
-        0.0326,
-        0.3662
-      ],
-      [
-        0.3181,
-        0.81
-      ]
-    ],
-    "uv_eye_l_bounds": [
-      [
-        0.6637,
-        0.3662
-      ],
-      [
-        0.9417,
-        0.81
-      ]
+      0.0604,
+      -0.112,
+      0.6562
     ]
   },
   "lavender": {
     "variant": "lavender",
-    "skin_hex": "#FFE9D1",
-    "skin_srgb": [
-      1.0,
-      0.9137,
-      0.8196
+    "face_mode": "DIRECT_OPAQUE_MAT_MOCHIFACE_V2_1_PAIMON",
+    "skin_hex": "#FFF0E2",
+    "z_chin": 0.548,
+    "z_forehead": 0.775,
+    "u_half_width": 0.15,
+    "canvas_size": [
+      1024,
+      1024
     ],
-    "inpainted_mouth_texels": 67,
-    "face_cx": 0.0007001236081123352,
-    "x_half": 0.13856044219386193,
-    "z_face_bot": 0.5450558309874883,
-    "z_face_top": 0.758339640207407,
+    "canvas_eye_r_px": [
+      306,
+      536
+    ],
+    "canvas_eye_l_px": [
+      718,
+      536
+    ],
+    "canvas_eye_half_size_px": [
+      142,
+      152
+    ],
+    "canvas_eyebrow_y_range_px": [
+      358,
+      386
+    ],
+    "canvas_nose_px": [
+      512,
+      668
+    ],
+    "canvas_blush_px": [
+      [
+        205,
+        688
+      ],
+      [
+        819,
+        688
+      ]
+    ],
+    "canvas_mouth_px": [
+      512,
+      768
+    ],
+    "uv_gltf_eye_r_viewer_left": [
+      0.2988,
+      0.5234
+    ],
+    "uv_gltf_eye_l_viewer_right": [
+      0.7012,
+      0.5234
+    ],
+    "uv_gltf_nose": [
+      0.5,
+      0.6523
+    ],
+    "uv_gltf_mouth": [
+      0.5,
+      0.75
+    ],
+    "uv_blender_eye_r_viewer_left": [
+      0.2988,
+      0.4766
+    ],
+    "uv_blender_eye_l_viewer_right": [
+      0.7012,
+      0.4766
+    ],
+    "uv_blender_mouth": [
+      0.5,
+      0.25
+    ],
     "mouth_3d": [
-      0.0028,
-      -0.1066,
-      0.5973
+      0.0,
+      -0.12,
+      0.6047
     ],
     "eye_r_3d": [
-      -0.0852,
-      -0.0822,
-      0.6851
+      -0.0604,
+      -0.112,
+      0.6562
     ],
     "eye_l_3d": [
-      0.0866,
-      -0.0801,
-      0.6844
-    ],
-    "uv_mouth": [
-      0.5074,
-      0.245
-    ],
-    "uv_eye_r_viewer_left": [
-      0.19,
-      0.6567
-    ],
-    "uv_eye_l_viewer_right": [
-      0.81,
-      0.6533
-    ],
-    "uv_eye_r_bounds": [
-      [
-        0.0717,
-        0.4545
-      ],
-      [
-        0.3531,
-        0.839
-      ]
-    ],
-    "uv_eye_l_bounds": [
-      [
-        0.6707,
-        0.4545
-      ],
-      [
-        0.9377,
-        0.839
-      ]
+      0.0604,
+      -0.112,
+      0.6562
     ]
   }
 }

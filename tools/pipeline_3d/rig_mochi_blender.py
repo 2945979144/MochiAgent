@@ -19,11 +19,11 @@ BASE_DIR = Path(r"d:\MochiAgent\tools\pipeline_3d")
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from mochi_v2_upgrades import (
-    add_mochi_morph_targets,
-    build_cat_ear_headset_prop,
-    build_conformal_face_overlay,
-    measure_face_and_inpaint_mouth,
+from build_clean_anime_mochi import (
+    add_clean_mochi_shape_keys,
+    build_clean_anime_mochi,
+    build_fitted_cat_ear_headset,
+    skin_clean_anime_mochi,
 )
 RAW_DIR = BASE_DIR / "raw"
 MODELS_OUT_DIR = Path(r"d:\MochiAgent\web\public\models")
@@ -33,9 +33,9 @@ MODELS_OUT_DIR.mkdir(parents=True, exist_ok=True)
 RENDERS_DIR.mkdir(parents=True, exist_ok=True)
 
 VARIANTS = [
-    ("classic", RAW_DIR / "raw_classic.glb", MODELS_OUT_DIR / "mochi_classic.glb"),
-    ("berry", RAW_DIR / "raw_berry.glb", MODELS_OUT_DIR / "mochi_berry.glb"),
-    ("lavender", RAW_DIR / "raw_lavender.glb", MODELS_OUT_DIR / "mochi_lavender.glb"),
+    ("classic", MODELS_OUT_DIR / "mochi_classic.glb"),
+    ("berry", MODELS_OUT_DIR / "mochi_berry.glb"),
+    ("lavender", MODELS_OUT_DIR / "mochi_lavender.glb"),
 ]
 
 TARGET_HEIGHT = 0.96
@@ -802,9 +802,14 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
         anim.keyframe_all(f)
     finish_action_to_nla(act, 20)
 
-    # Pre-index rest-pose Z per vertex for 100% unambiguous anatomical part queries (pelvis vs boots vs head)
+    # Pre-index rest-pose X and Z per vertex for 100% unambiguous anatomical part queries (pelvis/skirt vs boots vs arms vs head)
+    orig_vert_x = [float(v.co.x) for v in mesh_obj.data.vertices]
     orig_vert_z = [float(v.co.z) for v in mesh_obj.data.vertices]
     neck_z = lm["neck_z"]
+    is_rest_butt_region = [
+        (0.220 <= orig_vert_z[idx] <= (hips_z + 0.085)) and (abs(orig_vert_x[idx]) <= 0.168)
+        for idx in range(len(orig_vert_z))
+    ]
 
     # -------------------------------------------------------------------------
     # 3. Sit_Write (48 frames = 2.0s): desk seatHeight=0.34, deskHeight=0.62 (local +0.28m)
@@ -842,14 +847,14 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
         anim.aim_dir("ForeArm_L", Vector((-0.34, -0.92, arm_lift_z * 0.40)))
         anim.set_rot("Hand_L", rx_deg=4.0, ry_deg=0.0, rz_deg=0.0)
 
-    # Auto-calibrate sit_drop using strictly pelvis/skirt/buttocks vertices (orig_z in [hips_z-0.022, hips_z+0.09])!
-    sit_drop = -(hips_z - 0.025)
+    # Auto-calibrate sit_drop using strictly pelvis/skirt/buttocks vertices!
+    sit_drop = -(hips_z - 0.045)
     arm_lift_sw = 0.14
     pose_sit_write(sit_drop, arm_lift_sw)
     pts_sw = anim.get_deformed_world_verts()
     butt_pts = [
         p.z for idx, p in enumerate(pts_sw)
-        if (hips_z - 0.022) <= orig_vert_z[idx] <= (hips_z + 0.09) and abs(p.x) <= 0.145 and p.y >= -0.06
+        if is_rest_butt_region[idx] and p.y >= -0.055
     ]
     if butt_pts:
         sit_drop -= min(butt_pts)
@@ -862,7 +867,7 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
     pts_sw = anim.get_deformed_world_verts()
     butt_z_final = min(
         p.z for idx, p in enumerate(pts_sw)
-        if (hips_z - 0.022) <= orig_vert_z[idx] <= (hips_z + 0.09) and abs(p.x) <= 0.145 and p.y >= -0.06
+        if is_rest_butt_region[idx] and p.y >= -0.055
     )
     boot_dangle_z = min(p.z for idx, p in enumerate(pts_sw) if orig_vert_z[idx] <= 0.08)
     hr_final = anim.bone_tail_world("Hand_R")
@@ -910,12 +915,12 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
         anim.set_rot("UpperArm_R", rx_deg=-12.0, ry_deg=-20.0, rz_deg=22.0)
         anim.set_rot("ForeArm_R", rx_deg=-10.0, ry_deg=-8.0, rz_deg=16.0)
 
-    cush_drop = -(hips_z - 0.025)
+    cush_drop = -(hips_z - 0.045)
     pose_sit_cushion(cush_drop)
     pts_sc = anim.get_deformed_world_verts()
     cush_butt = [
         p.z for idx, p in enumerate(pts_sc)
-        if (hips_z - 0.022) <= orig_vert_z[idx] <= (hips_z + 0.09) and abs(p.x) <= 0.145 and p.y >= -0.02
+        if is_rest_butt_region[idx] and p.y >= -0.02
     ]
     if cush_butt:
         cush_drop -= min(cush_butt)
@@ -923,7 +928,7 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
     pts_sc = anim.get_deformed_world_verts()
     cush_butt_f = min(
         p.z for idx, p in enumerate(pts_sc)
-        if (hips_z - 0.022) <= orig_vert_z[idx] <= (hips_z + 0.09) and abs(p.x) <= 0.145 and p.y >= -0.02
+        if is_rest_butt_region[idx] and p.y >= -0.02
     )
     print(
         f"  Calibrated Sit_Cushion: butt_z={cush_butt_f:.4f}m, "
@@ -1059,11 +1064,11 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
 
     # Identify rest-pose torso-only vs arm-only vertices so pelvis_z ignores hands!
     is_torso_pelvis = [
-        ((hips_z - 0.02) <= orig_vert_z[idx] <= (neck_z - 0.05)) and (abs(mesh_obj.data.vertices[idx].co.x) <= 0.145)
+        (0.230 <= orig_vert_z[idx] <= (neck_z - 0.04)) and (abs(orig_vert_x[idx]) <= 0.165)
         for idx in range(len(orig_vert_z))
     ]
     is_arm_hand = [
-        (0.24 <= orig_vert_z[idx] <= (neck_z + 0.01)) and (abs(mesh_obj.data.vertices[idx].co.x) > 0.155)
+        (0.24 <= orig_vert_z[idx] <= (neck_z + 0.02)) and (abs(orig_vert_x[idx]) > 0.170)
         for idx in range(len(orig_vert_z))
     ]
 
@@ -1256,14 +1261,14 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
     def c3_approx(val_s3: float) -> float:
         return val_s3
 
-    pc_drop = -(hips_z - 0.025)
+    pc_drop = -(hips_z - 0.045)
     pc_lift_l, pc_lift_r = 0.16, 0.16
     pc_in_l, pc_in_r = -0.22, 0.16
     pose_sit_pc_game(pc_drop, pc_lift_l, pc_lift_r, pc_in_l, pc_in_r)
     pts_pc = anim.get_deformed_world_verts()
     pc_butt = [
         p.z for idx, p in enumerate(pts_pc)
-        if (hips_z - 0.022) <= orig_vert_z[idx] <= (hips_z + 0.09) and abs(p.x) <= 0.145 and p.y >= -0.06
+        if is_rest_butt_region[idx] and p.y >= -0.055
     ]
     if pc_butt:
         pc_drop -= min(pc_butt)
@@ -1282,7 +1287,7 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
     pts_pc = anim.get_deformed_world_verts()
     pc_butt_f = min(
         p.z for idx, p in enumerate(pts_pc)
-        if (hips_z - 0.022) <= orig_vert_z[idx] <= (hips_z + 0.09) and abs(p.x) <= 0.145 and p.y >= -0.06
+        if is_rest_butt_region[idx] and p.y >= -0.055
     )
     pc_dangle_f = min(p.z for idx, p in enumerate(pts_pc) if orig_vert_z[idx] <= 0.08)
     hl_pc = anim.bone_tail_world("Hand_L")
@@ -1350,21 +1355,28 @@ def verify_exported_glb_animations(glb_path: Path) -> list[str]:
     if missing or skins < 1:
         raise RuntimeError(f"GLB {glb_path} missing animations {missing} or skin ({skins})! Got: {anims}")
 
-    for req_node in ("Mochi_FaceOverlay", "Headset_Prop"):
+    for req_node in ("Mochi_Face", "Mochi_Hair", "Mochi_Body", "Headset_Prop"):
         if not any(n == req_node or n.startswith(req_node) for n in node_names):
             raise RuntimeError(f"GLB {glb_path} missing required node '{req_node}'! Nodes: {node_names}")
 
-    face_mat = mat_map.get("Mat_FaceOverlay")
-    if not face_mat or face_mat.get("alphaMode") != "BLEND":
-        raise RuntimeError(f"GLB {glb_path} Mat_FaceOverlay invalid alphaMode: {face_mat}")
+    if any("FaceOverlay" in n for n in node_names):
+        raise RuntimeError(f"GLB {glb_path} still contains deprecated Mochi_FaceOverlay! Nodes: {node_names}")
+
+    for req_mat in ("Mat_MochiFace", "Mat_MochiHair", "Mat_MochiBody"):
+        if req_mat not in mat_map:
+            raise RuntimeError(f"GLB {glb_path} missing material '{req_mat}'! Materials: {list(mat_map.keys())}")
+
+    face_mat = mat_map["Mat_MochiFace"]
+    if face_mat.get("alphaMode") not in (None, "OPAQUE"):
+        raise RuntimeError(f"GLB {glb_path} Mat_MochiFace must be OPAQUE, got: {face_mat}")
 
     expected_morphs = ["cheek_puff", "mouth_open", "ear_droop"]
     if len(morph_meshes) < 2 or any(v != expected_morphs for v in morph_meshes.values()):
         raise RuntimeError(f"GLB {glb_path} morph targets mismatch! Got: {morph_meshes}")
 
     print(
-        f"  Verified v2 GLB {glb_path.name}: {size_mb:.2f} MB | skins={skins} | "
-        f"anims({len(anims)})={anims} | morphs={morph_meshes} | FaceOverlay=BLEND | Headset_Prop=OK",
+        f"  Verified Paimon/Nendoroid GLB {glb_path.name}: {size_mb:.2f} MB | skins={skins} | "
+        f"submeshes=[Face,Hair,Body,Headset] | anims({len(anims)})={anims} | morphs={morph_meshes}",
         flush=True,
     )
     return anims
@@ -1400,98 +1412,96 @@ def add_ref_box(name: str, loc: tuple[float, float, float], scale: tuple[float, 
 
 
 def render_verification_contact_sheet():
-    """Render a multi-angle QA verification contact sheet showing:
-      - Back-3/4 & Back views of Lean_Window (clean back hood & honey-brown buns + forward lean + arms on 0.58m sill + heel kick!)
-      - Pure 90 deg Side View of Sit_Write with glowing y=0.00m stool seat plane line & y=+0.28m desk line!
-      - Pure 90 deg Side View of Sleep_Bed with glowing y=0.00m mattress plane line & pillow block!
-      - Front/3-4 Views of Sit_Cushion (with y=0.00m line), Idle, Walk, Wave_Happy, Eat_Snack!
+    """Render high-res 1920x1080 QA contact sheet featuring:
+      - LARGE Foreground Macro Portrait Close-Ups of Classic & Berry (proving Paimon/Nendoroid porcelain smoothness,
+        spherized normals, jewel eyes, 3D floating bangs, 3D collar charms, and `cheek_puff=1.0`!)
+      - Multi-pose & multi-angle grounding verification (`Sit_PC_Game` wearing `Headset_Prop`, `Sit_Write` side view
+        with red y=0 seat line, `Sleep_Bed` side view with red y=0 mattress line & grounded hands, `Lean_Window`
+        back-3/4 hood smoothness, `Walk`, and `Wave_Happy` with `ear_droop=1.0` & `mouth_open=1.0`)!
     """
-    print("\n=== Rendering Multi-Angle QA Rig Verification Contact Sheet ===", flush=True)
+    print("\n=== Rendering High-Res Paimon/Nendoroid QA Verification Contact Sheet ===", flush=True)
     clear_scene()
     scene = bpy.context.scene
     scene.render.engine = "CYCLES"
     scene.cycles.device = "CPU"
-    scene.cycles.samples = 24
-    scene.render.resolution_x = 1800
-    scene.render.resolution_y = 1040
+    scene.cycles.samples = 40
+    scene.render.resolution_x = 1920
+    scene.render.resolution_y = 1080
     scene.render.film_transparent = False
 
     world = bpy.data.worlds.new("VerifyWorld")
     world.use_nodes = True
     bg = world.node_tree.nodes.get("Background")
     if bg:
-        bg.inputs[0].default_value = (0.93, 0.90, 0.87, 1.0)
-        bg.inputs[1].default_value = 1.05
+        bg.inputs[0].default_value = (0.94, 0.91, 0.88, 1.0)
+        bg.inputs[1].default_value = 1.10
     scene.world = world
 
-    mat_floor = make_solid_mat("FloorMat", (0.85, 0.80, 0.75, 1.0))
+    mat_floor = make_solid_mat("FloorMat", (0.86, 0.81, 0.76, 1.0))
     mat_furn = make_solid_mat("FurnMat", (0.76, 0.70, 0.64, 1.0))
-    mat_ref_y0 = make_solid_mat("RefLineY0", (0.95, 0.22, 0.20, 1.0), emit=True)      # Bright coral-red y=0 reference plane line!
-    mat_ref_desk = make_solid_mat("RefLineDesk", (0.15, 0.68, 0.45, 1.0), emit=True)  # Emerald y=+0.28m desk / 0.58m sill line!
+    mat_ref_y0 = make_solid_mat("RefLineY0", (0.95, 0.22, 0.20, 1.0), emit=True)
+    mat_ref_desk = make_solid_mat("RefLineDesk", (0.15, 0.68, 0.45, 1.0), emit=True)
 
-    bpy.ops.mesh.primitive_plane_add(size=10.0, location=(0.0, 0.0, 0.0))
+    bpy.ops.mesh.primitive_plane_add(size=12.0, location=(0.0, 0.0, 0.0))
     bpy.context.active_object.data.materials.append(mat_floor)
 
     def add_sun(name: str, rot_deg: tuple[float, float, float], energy: float, color=(1.0, 0.97, 0.93)):
         ldata = bpy.data.lights.new(name=name, type="SUN")
         ldata.energy = energy
         ldata.color = color
-        ldata.angle = math.radians(18.0)
+        ldata.angle = math.radians(22.0)
         lobj = bpy.data.objects.new(name, ldata)
         scene.collection.objects.link(lobj)
         lobj.rotation_euler = tuple(math.radians(a) for a in rot_deg)
 
-    add_sun("KeyLight", (56.0, 0.0, 18.0), 2.35, (1.0, 0.97, 0.93))
-    add_sun("FillLight", (68.0, 0.0, -35.0), 1.25, (0.93, 0.95, 1.0))
+    add_sun("KeyLight", (58.0, 0.0, 18.0), 2.25, (1.0, 0.98, 0.94))
+    add_sun("FillLight", (72.0, 0.0, -34.0), 1.30, (0.94, 0.96, 1.0))
 
-    # Front Row (Y = 0.0) — v2 Upgrade Inspections:
-    # 1) X = -1.58: Berry    - Sit_PC_Game WEARING Headset_Prop! (Front-3/4 view at 0.36m gaming chair + 0.64m PC desk!)
-    # 2) X = -0.64: Classic  - Idle with cheek_puff=1.0 & erased mouth! (Front close check of puffed cheeks + mouthless face!)
-    # 3) X = +0.20: Lavender - Sit_Write Side View (0.34m stool RED y=0 line + 0.62m GREEN desk line!)
-    # 4) X = +1.34: Lavender - Sleep_Bed Side View (0.39m mattress RED y=0 line — GROUNDED HANDS beside hips + grounded heels/pelvis!)
-    #
-    # Back Studio Riser (Y = +1.32, Z = +0.78) — Headset variants, morphs & remaining animations:
-    # 5) X = -1.52: Classic  - Sit_PC_Game WEARING Headset_Prop (Front view!)
-    # 6) X = -0.56: Lavender - Walk WEARING Headset_Prop (3/4 view checking lavender headset fit!)
-    # 7) X = +0.44: Berry    - Lean_Window Back-3/4 (bare hood showing clean back & buns!)
-    # 8) X = +1.44: Berry    - Wave_Happy with ear_droop=1.0 & mouth_open=1.0!
+    # Camera at (-0.05, -4.85, 1.18) looking toward (-0.05, 0.40, 0.72):
+    #   - Left Foreground Macro Pedestal (Y = -2.55, X = -0.92 & -0.44): HUGE close-up of Classic & Berry faces/charms!
+    #   - Mid Row (Y = 0.05, X = +0.22 & +1.34): Sit_Write Side View (Classic) & Sleep_Bed Side View (Berry)!
+    #   - Upper Back Riser (Y = +1.30, Z = +0.76): Lavender Sit_PC_Game + Headset, Berry Sit_PC_Game + Headset,
+    #     Classic Lean_Window Back-3/4, Lavender Wave_Happy (ear_droop + mouth_open)!
     placements = [
-        ("berry_pc_game", MODELS_OUT_DIR / "mochi_berry.glb", "Sit_PC_Game", 8, Vector((-1.56, 0.0, 0.36)), math.radians(-24.0), True, {}),
-        ("classic_puff", MODELS_OUT_DIR / "mochi_classic.glb", "Idle", 12, Vector((-0.66, -0.15, 0.0)), math.radians(10.0), False, {"cheek_puff": 1.0}),
-        ("lav_sit_side", MODELS_OUT_DIR / "mochi_lavender.glb", "Sit_Write", 18, Vector((0.16, 0.0, 0.34)), math.radians(90.0), False, {}),
-        ("lav_sleep_side", MODELS_OUT_DIR / "mochi_lavender.glb", "Sleep_Bed", 18, Vector((1.30, 0.0, 0.39)), math.radians(90.0), False, {}),
-        # Upper back riser (Z = 0.78)
-        ("classic_pc_top", MODELS_OUT_DIR / "mochi_classic.glb", "Sit_PC_Game", 16, Vector((-1.52, 1.32, 0.78 + 0.36)), math.radians(14.0), True, {"cheek_puff": 0.6}),
-        ("lav_walk_hs", MODELS_OUT_DIR / "mochi_lavender.glb", "Walk", 0, Vector((-0.56, 1.32, 0.78)), math.radians(26.0), True, {}),
-        ("berry_win_b34", MODELS_OUT_DIR / "mochi_berry.glb", "Lean_Window", 15, Vector((0.44, 1.32, 0.78)), math.radians(155.0), False, {}),
-        ("berry_droop", MODELS_OUT_DIR / "mochi_berry.glb", "Wave_Happy", 9, Vector((1.44, 1.32, 0.78)), math.radians(-10.0), False, {"ear_droop": 1.0, "mouth_open": 1.0}),
+        # 1) HERO MACRO CLOSE-UPS right in front of camera (Y = -2.55)!
+        ("macro_classic", MODELS_OUT_DIR / "mochi_classic.glb", "Idle", 12, Vector((-0.94, -2.55, 0.16)), math.radians(10.0), False, {}),
+        ("macro_berry_puff", MODELS_OUT_DIR / "mochi_berry.glb", "Idle", 24, Vector((-0.44, -2.55, 0.16)), math.radians(-14.0), False, {"cheek_puff": 1.0}),
+
+        # 2) Mid-right Grounded Side-Profile Verification (Y = 0.05)
+        ("classic_sit_side", MODELS_OUT_DIR / "mochi_classic.glb", "Sit_Write", 18, Vector((0.24, 0.05, 0.34)), math.radians(90.0), False, {}),
+        ("berry_sleep_side", MODELS_OUT_DIR / "mochi_berry.glb", "Sleep_Bed", 18, Vector((1.34, 0.05, 0.39)), math.radians(90.0), False, {}),
+
+        # 3) Upper Back Studio Riser (Y = +1.28, Z = +0.76)
+        ("lav_pc_hs", MODELS_OUT_DIR / "mochi_lavender.glb", "Sit_PC_Game", 8, Vector((-1.42, 1.28, 0.76 + 0.36)), math.radians(16.0), True, {}),
+        ("lav_walk", MODELS_OUT_DIR / "mochi_lavender.glb", "Walk", 0, Vector((-0.52, 1.28, 0.76)), math.radians(20.0), False, {}),
+        ("classic_win_b34", MODELS_OUT_DIR / "mochi_classic.glb", "Lean_Window", 15, Vector((0.42, 1.28, 0.76)), math.radians(155.0), False, {}),
+        ("berry_pc_droop", MODELS_OUT_DIR / "mochi_berry.glb", "Wave_Happy", 9, Vector((1.36, 1.28, 0.76)), math.radians(-12.0), True, {"ear_droop": 1.0, "mouth_open": 1.0}),
     ]
 
-    # Back riser block
-    add_ref_box("Riser", (0.0, 1.38, 0.39), (3.95, 0.85, 0.78), mat_floor)
+    # Foreground macro close-up pedestal
+    add_ref_box("MacroPedestal", (-0.69, -2.55, 0.08), (1.02, 0.44, 0.16), mat_floor)
 
-    # 1) Front-left PC Gaming Chair (0.36m) + PC Desk (0.64m) for Berry Sit_PC_Game
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.13, depth=0.36, location=(-1.56, 0.02, 0.18))
+    # Back studio riser
+    add_ref_box("Riser", (0.0, 1.34, 0.38), (3.85, 0.82, 0.76), mat_floor)
+
+    # Upper-left PC Gaming Chair + Desk on riser for Lavender Sit_PC_Game
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.13, depth=0.36, location=(-1.42, 1.30, 0.76 + 0.18))
     bpy.context.active_object.data.materials.append(mat_furn)
-    add_ref_box("PCSeatLineY0", (-1.56, -0.15, 0.360), (0.36, 0.015, 0.008), mat_ref_y0, -24.0)
-    add_ref_box("PCDeskTop", (-1.56 + 0.25 * math.sin(math.radians(24.0)), -0.25 * math.cos(math.radians(24.0)), 0.632), (0.44, 0.20, 0.016), mat_furn, -24.0)
-    add_ref_box("PCDeskLine", (-1.56 + 0.25 * math.sin(math.radians(24.0)), -0.25 * math.cos(math.radians(24.0)) - 0.10, 0.640), (0.44, 0.015, 0.008), mat_ref_desk, -24.0)
+    add_ref_box("PCSeatLineY0", (-1.42, 1.13, 0.76 + 0.360), (0.36, 0.015, 0.008), mat_ref_y0, 16.0)
+    add_ref_box("PCDeskTop", (-1.42 - 0.24 * math.sin(math.radians(16.0)), 1.28 - 0.24 * math.cos(math.radians(16.0)), 0.76 + 0.632), (0.42, 0.20, 0.016), mat_furn, 16.0)
+    add_ref_box("PCDeskLine", (-1.42 - 0.24 * math.sin(math.radians(16.0)), 1.28 - 0.24 * math.cos(math.radians(16.0)) - 0.10, 0.76 + 0.640), (0.42, 0.015, 0.008), mat_ref_desk, 16.0)
 
-    # Upper-left PC chair block on riser (0.78 + 0.36)
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.13, depth=0.36, location=(-1.52, 1.34, 0.78 + 0.18))
+    # Sit_Write Side-View Stool (Z = 0.340m) + Desk (Z = 0.620m)
+    bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=0.34, location=(0.21, 0.05, 0.17))
     bpy.context.active_object.data.materials.append(mat_furn)
+    add_ref_box("SeatLineY0", (0.26, -0.10, 0.340), (0.44, 0.015, 0.008), mat_ref_y0)
+    add_ref_box("DeskTop", (0.24 + 0.29, 0.05, 0.612), (0.22, 0.34, 0.016), mat_furn)
+    add_ref_box("DeskLine28", (0.24 + 0.29, -0.13, 0.620), (0.28, 0.015, 0.008), mat_ref_desk)
 
-    # 2) Sit_Write Side-View Stool (round stool top at Z = 0.340m)
-    bpy.ops.mesh.primitive_cylinder_add(radius=0.11, depth=0.34, location=(0.13, 0.0, 0.17))
-    bpy.context.active_object.data.materials.append(mat_furn)
-    add_ref_box("SeatLineY0", (0.18, -0.15, 0.340), (0.44, 0.015, 0.008), mat_ref_y0)
-    add_ref_box("DeskTop", (0.16 + 0.29, 0.0, 0.612), (0.22, 0.34, 0.016), mat_furn)
-    add_ref_box("DeskLine28", (0.16 + 0.29, -0.18, 0.620), (0.28, 0.015, 0.008), mat_ref_desk)
-
-    # 3) Sleep_Bed Side-View Mattress (top at Z = 0.390m) + RED y=0.000m mattress plane line + Pillow!
-    add_ref_box("Mattress", (1.28, 0.0, 0.195), (1.08, 0.56, 0.39), mat_furn)
-    add_ref_box("MattressLineY0", (1.28, -0.29, 0.390), (1.10, 0.015, 0.008), mat_ref_y0)
-    add_ref_box("Pillow", (1.30 - 0.52, 0.0, 0.39 + 0.028), (0.28, 0.42, 0.056), mat_floor)
+    # Sleep_Bed Side-View Mattress (Z = 0.390m) + RED y=0.000m line + Pillow
+    add_ref_box("Mattress", (1.32, 0.05, 0.195), (1.08, 0.56, 0.39), mat_furn)
+    add_ref_box("MattressLineY0", (1.32, -0.24, 0.390), (1.10, 0.015, 0.008), mat_ref_y0)
+    add_ref_box("Pillow", (1.34 - 0.52, 0.05, 0.39 + 0.028), (0.28, 0.42, 0.056), mat_floor)
 
     for tag, glb_path, anim_name, sample_frame, pos, yaw, wear_headset, morph_vals in placements:
         before_objs = set(scene.objects)
@@ -1518,7 +1528,6 @@ def render_verification_contact_sheet():
             arm = arms[0]
             if not arm.animation_data:
                 arm.animation_data_create()
-            # Find matching action imported with this GLB
             matched_act = None
             for strip_track in arm.animation_data.nla_tracks:
                 for st in strip_track.strips:
@@ -1532,14 +1541,12 @@ def render_verification_contact_sheet():
                 for act in bpy.data.actions:
                     if act.name == anim_name or act.name.startswith(anim_name):
                         matched_act = act
-            # Mute NLA tracks and evaluate target action at sample_frame -> bake visual pose on bones!
             for tr in arm.animation_data.nla_tracks:
                 tr.mute = True
             if matched_act:
                 arm.animation_data.action = matched_act
                 scene.frame_set(sample_frame)
                 bpy.context.view_layer.update()
-                # Freeze evaluated pose onto pose bones and clear action so frame_set(1) preserves all 4 distinct poses!
                 snap = {}
                 for pb in arm.pose.bones:
                     snap[pb.name] = (pb.location.copy(), pb.rotation_quaternion.copy(), pb.scale.copy())
@@ -1554,43 +1561,42 @@ def render_verification_contact_sheet():
     scene.frame_set(1)
     bpy.context.view_layer.update()
 
-    # Front camera at -Y looking toward +Y (matching glTF +Z front!)
     cam_data = bpy.data.cameras.new("VerifyCam")
-    cam_data.lens = 34.0
+    cam_data.lens = 36.0
     cam_obj = bpy.data.objects.new("VerifyCam", cam_data)
     scene.collection.objects.link(cam_obj)
-    cam_obj.location = (-0.05, -5.05, 1.26)
-    direction = Vector((-0.05, 0.48, 0.74)) - cam_obj.location
+    cam_obj.location = (-0.08, -4.68, 1.16)
+    direction = Vector((-0.02, 0.10, 0.72)) - cam_obj.location
     cam_obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
     scene.camera = cam_obj
 
     out_png = RENDERS_DIR / "mochi_rig_verify.png"
     scene.render.filepath = str(out_png)
     bpy.ops.render.render(write_still=True)
-    print(f"Saved 4-pose verification render: {out_png}", flush=True)
+    print(f"Saved Paimon/Nendoroid verification render: {out_png}", flush=True)
 
 
-def rig_and_export_variant(variant: str, raw_glb: Path, out_glb: Path) -> dict:
-    print(f"\n=== Rigging & Animating v2 Variant: {variant} ===", flush=True)
+def rig_and_export_variant(variant: str, out_glb: Path) -> dict:
+    print(f"\n=== Building, Rigging & Animating Paimon/Nendoroid Subsurf Variant: {variant} ===", flush=True)
     clear_scene()
-    mesh_obj = import_and_normalize_mesh(raw_glb, variant)
-    lm = detect_chibi_landmarks(mesh_obj)
+    tex_dir = RAW_DIR / "textures_paimon"
+    parts = build_clean_anime_mochi(variant, tex_dir)
+    lm = parts["landmarks"]
+    face_meta = parts["face_meta"]
+    body_obj = parts["body_obj"]
+
     print(
         f"  Landmarks [{variant}]: hips_z={lm['hips_z']:.3f}, neck_z={lm['neck_z']:.3f}, "
         f"shoulder_x={lm['shoulder_x']:.3f}",
         flush=True,
     )
-    tex_dir = RAW_DIR / "textures"
-    face_meta = measure_face_and_inpaint_mouth(mesh_obj, variant, lm, tex_dir)
 
     arm_obj = build_chibi_armature(variant, lm)
-    skin_mesh_100_percent(mesh_obj, arm_obj, lm)
+    skin_clean_anime_mochi(parts, arm_obj, DEFORM_BONES)
+    add_clean_mochi_shape_keys(parts)
+    build_fitted_cat_ear_headset(parts, arm_obj, variant)
 
-    face_obj = build_conformal_face_overlay(mesh_obj, arm_obj, face_meta, tex_dir)
-    add_mochi_morph_targets(mesh_obj, face_obj, face_meta, lm)
-    build_cat_ear_headset_prop(mesh_obj, arm_obj, variant, face_meta, lm)
-
-    actions = author_all_8_animations(arm_obj, mesh_obj, lm)
+    actions = author_all_8_animations(arm_obj, body_obj, lm)
     print(f"  Authored {len(actions)} NLA animations: {actions}", flush=True)
 
     bpy.ops.export_scene.gltf(
@@ -1612,10 +1618,8 @@ def rig_and_export_variant(variant: str, raw_glb: Path, out_glb: Path) -> dict:
 
 def main():
     all_face_meta = {}
-    for variant, raw_glb, out_glb in VARIANTS:
-        if not raw_glb.exists():
-            raise FileNotFoundError(f"Missing raw GLB: {raw_glb}")
-        all_face_meta[variant] = rig_and_export_variant(variant, raw_glb, out_glb)
+    for variant, out_glb in VARIANTS:
+        all_face_meta[variant] = rig_and_export_variant(variant, out_glb)
 
     face_report_path = BASE_DIR / "face_overlay_calibration.json"
     serializable = {}
@@ -1625,10 +1629,10 @@ def main():
             for k, v in fm.items()
         }
     face_report_path.write_text(json.dumps(serializable, indent=2), encoding="utf-8")
-    print(f"\nSaved FaceOverlay UV calibration report: {face_report_path}", flush=True)
+    print(f"\nSaved Direct Face UV calibration report: {face_report_path}", flush=True)
 
     render_verification_contact_sheet()
-    print("\n=== ALL 3 V2 RIGGED & ANIMATED MOCHI GLBS + VERIFICATION RENDER COMPLETE ===", flush=True)
+    print("\n=== ALL 3 PAIMON/NENDOROID SUBSURF MOCHI GLBS + VERIFICATION RENDER COMPLETE ===", flush=True)
 
 
 if __name__ == "__main__":
