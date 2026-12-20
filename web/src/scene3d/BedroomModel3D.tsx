@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
-import { clampToWalkableFloor } from './navPathfinder';
 import { useHotGLTF } from './gltfHotLoader';
+import { clampToWalkableFloor } from './navPathfinder';
 import {
   GIFT_3D_ANCHORS,
   ROOM_ANCHORS,
@@ -13,6 +13,8 @@ import {
 export interface BedroomModel3DProps {
   placedGifts: string[];
   activeAnchorId: RoomAnchorId;
+  isMochiInBed?: boolean;
+  isMochiGaming?: boolean;
   onSelectAnchor: (anchorId: RoomAnchorId) => void;
   onSelectFloorPoint: (point: [number, number, number]) => void;
   onTapWardrobe?: () => void;
@@ -44,31 +46,37 @@ const FURNITURE_HIT_ZONES: {
     anchorId: 'desk',
     pos: [-1.62, 0.46, 1.0],
     size: [1.05, 0.92, 1.24],
-    ripplePos: [-0.72, 0.01, 1.0],
+    ripplePos: [-0.74, 0.01, 1.0],
+  },
+  {
+    anchorId: 'pc_desk',
+    pos: [1.72, 0.62, 0.55],
+    size: [0.95, 1.15, 1.35],
+    ripplePos: [0.68, 0.01, 0.55],
   },
   {
     anchorId: 'bed',
     pos: [-1.49, 0.34, -0.9],
     size: [1.32, 0.68, 1.96],
-    ripplePos: [-0.46, 0.01, -0.82],
+    ripplePos: [-0.48, 0.01, -0.82],
   },
   {
     anchorId: 'window',
     pos: [0.55, 1.32, -1.82],
     size: [1.62, 1.56, 0.38],
-    ripplePos: [0.55, 0.01, -1.22],
+    ripplePos: [0.55, 0.01, -1.18],
   },
   {
     anchorId: 'cushion',
-    pos: [0.74, 0.14, 0.52],
+    pos: [0.36, 0.14, 0.52],
     size: [0.76, 0.28, 0.76],
-    ripplePos: [0.74, 0.01, 0.52],
+    ripplePos: [0.12, 0.01, 0.48],
   },
   {
     anchorId: 'wardrobe',
     pos: [1.82, 0.96, -1.44],
     size: [0.72, 1.92, 0.92],
-    ripplePos: [1.26, 0.01, -1.24],
+    ripplePos: [1.18, 0.01, -1.24],
   },
 ];
 
@@ -245,194 +253,226 @@ const ProceduralGiftProp3D: React.FC<{
 };
 
 /**
- * Cozy procedural cutaway bedroom stand-in built to exact `roomContract.ts` coordinates.
+ * Cozy procedural 4-wall + ceiling bedroom stand-in built to exact v2 `roomContract.ts` coordinates.
  * Rendered ONLY while `/models/cozy_bedroom.glb` is not yet on disk.
  */
-const ProceduralBedroomStandIn: React.FC = () => {
+const ProceduralBedroomStandIn: React.FC<{
+  isMochiInBed: boolean;
+  isMochiGaming: boolean;
+}> = ({ isMochiInBed, isMochiGaming }) => {
+  const wallLeftRef = useRef<THREE.Group | null>(null);
+  const wallRightRef = useRef<THREE.Group | null>(null);
+  const wallFrontRef = useRef<THREE.Group | null>(null);
+  const wallBackRef = useRef<THREE.Group | null>(null);
+  const ceilingRef = useRef<THREE.Group | null>(null);
+
+  useFrame(({ camera }) => {
+    if (wallFrontRef.current) wallFrontRef.current.visible = camera.position.z < 0.45;
+    if (wallRightRef.current) wallRightRef.current.visible = camera.position.x < 1.55;
+    if (wallLeftRef.current) wallLeftRef.current.visible = camera.position.x > -1.55;
+    if (wallBackRef.current) wallBackRef.current.visible = camera.position.z > -1.35;
+    if (ceilingRef.current) ceilingRef.current.visible = camera.position.y < 2.42;
+  });
+
   return (
     <group name="ProceduralBedroomStandIn">
       {/* Warm Oak Diorama Floor Slab */}
-      <mesh position={[0, -0.06, -0.08]} receiveShadow>
-        <boxGeometry args={[4.4, 0.12, 3.88]} />
+      <mesh position={[0, -0.06, 0]} receiveShadow>
+        <boxGeometry args={[4.52, 0.12, 3.96]} />
         <meshStandardMaterial color="#D9AD82" roughness={0.78} />
       </mesh>
 
       {/* Center Woven Cream Rug */}
-      <mesh position={[0.12, 0.004, 0.22]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      <mesh position={[0.05, 0.004, 0.22]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <circleGeometry args={[1.08, 40]} />
         <meshStandardMaterial color="#FAF0E2" roughness={0.92} />
       </mesh>
-      <mesh position={[0.12, 0.006, 0.22]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <ringGeometry args={[0.92, 1.04, 40]} />
-        <meshStandardMaterial color="#EACCA8" roughness={0.92} />
-      </mesh>
 
-      {/* Left Cutaway Wall (X = -2.18) */}
-      <mesh position={[-2.18, 1.26, -0.08]} castShadow receiveShadow>
-        <boxGeometry args={[0.12, 2.64, 3.88]} />
-        <meshStandardMaterial color="#F7EBDD" roughness={0.88} />
-      </mesh>
-      {/* Left Wall Wood Wainscot Trim */}
-      <mesh position={[-2.11, 0.08, -0.08]} receiveShadow>
-        <boxGeometry args={[0.03, 0.16, 3.84]} />
-        <meshStandardMaterial color="#C89668" roughness={0.75} />
-      </mesh>
-
-      {/* Back Cutaway Wall (Z = -1.96) with True Open Window Cutout at [0.55, 1.4, -1.9] */}
-      {/* Left of window (X: -2.24 .. -0.25) */}
-      <mesh position={[-1.245, 1.26, -1.96]} castShadow receiveShadow>
-        <boxGeometry args={[1.99, 2.64, 0.12]} />
-        <meshStandardMaterial color="#F5E7D6" roughness={0.88} />
-      </mesh>
-      {/* Right of window (X: 1.35 .. 2.20) */}
-      <mesh position={[1.775, 1.26, -1.96]} castShadow receiveShadow>
-        <boxGeometry args={[0.85, 2.64, 0.12]} />
-        <meshStandardMaterial color="#F5E7D6" roughness={0.88} />
-      </mesh>
-      {/* Below window sill (X: -0.25 .. 1.35, Y: -0.06 .. 0.66) */}
-      <mesh position={[0.55, 0.3, -1.96]} castShadow receiveShadow>
-        <boxGeometry args={[1.6, 0.72, 0.12]} />
-        <meshStandardMaterial color="#F5E7D6" roughness={0.88} />
-      </mesh>
-      {/* Above window header (X: -0.25 .. 1.35, Y: 2.14 .. 2.58) */}
-      <mesh position={[0.55, 2.36, -1.96]} castShadow receiveShadow>
-        <boxGeometry args={[1.6, 0.44, 0.12]} />
-        <meshStandardMaterial color="#F5E7D6" roughness={0.88} />
-      </mesh>
-
-      {/* Wooden Window Frame, Sill, and Shadow-Casting Cross Mullions */}
-      <group position={[0.55, 1.4, -1.92]}>
-        {/* Sill */}
-        <mesh position={[0, -0.74, 0.05]} castShadow receiveShadow>
-          <boxGeometry args={[1.72, 0.06, 0.24]} />
-          <meshStandardMaterial color="#C89263" roughness={0.68} />
+      {/* Left Wall (X = -2.2) */}
+      <group ref={wallLeftRef}>
+        <mesh position={[-2.2, 1.32, 0]} castShadow receiveShadow>
+          <boxGeometry args={[0.12, 2.66, 3.92]} />
+          <meshStandardMaterial color="#F7EBDD" roughness={0.88} />
         </mesh>
-        {/* Top frame */}
-        <mesh position={[0, 0.74, 0]} castShadow>
-          <boxGeometry args={[1.66, 0.06, 0.14]} />
-          <meshStandardMaterial color="#C89263" roughness={0.68} />
-        </mesh>
-        {/* Vertical center mullion */}
-        <mesh position={[0, 0, 0]} castShadow>
-          <boxGeometry args={[0.045, 1.48, 0.06]} />
-          <meshStandardMaterial color="#D4A074" roughness={0.68} />
-        </mesh>
-        {/* Horizontal center mullion */}
-        <mesh position={[0, 0.04, 0]} castShadow>
-          <boxGeometry args={[1.58, 0.045, 0.06]} />
-          <meshStandardMaterial color="#D4A074" roughness={0.68} />
+        <mesh position={[-2.13, 0.08, 0]} receiveShadow>
+          <boxGeometry args={[0.03, 0.16, 3.84]} />
+          <meshStandardMaterial color="#C89668" roughness={0.75} />
         </mesh>
       </group>
 
-      {/* 1. Cozy Single Bed (ROOM_OBSTACLES[0]: X -2.12..-0.86, Z -1.84..0.06, Mattress top Y = 0.39) */}
+      {/* Right Wall (X = +2.2) */}
+      <group ref={wallRightRef}>
+        <mesh position={[2.2, 1.32, 0]} castShadow receiveShadow>
+          <boxGeometry args={[0.12, 2.66, 3.92]} />
+          <meshStandardMaterial color="#F7EBDD" roughness={0.88} />
+        </mesh>
+        <mesh position={[2.13, 0.08, 0]} receiveShadow>
+          <boxGeometry args={[0.03, 0.16, 3.84]} />
+          <meshStandardMaterial color="#C89668" roughness={0.75} />
+        </mesh>
+      </group>
+
+      {/* Front Wall (Z = +1.9) */}
+      <group ref={wallFrontRef}>
+        <mesh position={[0, 1.32, 1.92]} castShadow receiveShadow>
+          <boxGeometry args={[4.52, 2.66, 0.12]} />
+          <meshStandardMaterial color="#F5E7D6" roughness={0.88} />
+        </mesh>
+      </group>
+
+      {/* Wood-Beam Ceiling (Y = 2.65) */}
+      <group ref={ceilingRef}>
+        <mesh position={[0, 2.68, 0]} receiveShadow>
+          <boxGeometry args={[4.52, 0.1, 3.96]} />
+          <meshStandardMaterial color="#FAF1E6" roughness={0.9} />
+        </mesh>
+        {[-1.2, 0, 1.2].map((bx) => (
+          <mesh key={bx} position={[bx, 2.59, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.12, 0.1, 3.86]} />
+            <meshStandardMaterial color="#C89668" roughness={0.76} />
+          </mesh>
+        ))}
+      </group>
+
+      {/* Back Wall (Z = -1.94) with Open Window Cutout at [0.55, 1.4, -1.9] */}
+      <group ref={wallBackRef}>
+        <mesh position={[-1.25, 1.32, -1.94]} castShadow receiveShadow>
+          <boxGeometry args={[2.0, 2.66, 0.12]} />
+          <meshStandardMaterial color="#F5E7D6" roughness={0.88} />
+        </mesh>
+        <mesh position={[1.8, 1.32, -1.94]} castShadow receiveShadow>
+          <boxGeometry args={[0.9, 2.66, 0.12]} />
+          <meshStandardMaterial color="#F5E7D6" roughness={0.88} />
+        </mesh>
+        <mesh position={[0.55, 0.3, -1.94]} castShadow receiveShadow>
+          <boxGeometry args={[1.62, 0.72, 0.12]} />
+          <meshStandardMaterial color="#F5E7D6" roughness={0.88} />
+        </mesh>
+        <mesh position={[0.55, 2.4, -1.94]} castShadow receiveShadow>
+          <boxGeometry args={[1.62, 0.5, 0.12]} />
+          <meshStandardMaterial color="#F5E7D6" roughness={0.88} />
+        </mesh>
+
+        {/* Wooden Window Frame & Mullions */}
+        <group position={[0.55, 1.4, -1.9]}>
+          <mesh position={[0, -0.74, 0.05]} castShadow receiveShadow>
+            <boxGeometry args={[1.72, 0.06, 0.24]} />
+            <meshStandardMaterial color="#C89263" roughness={0.68} />
+          </mesh>
+          <mesh position={[0, 0, 0]} castShadow>
+            <boxGeometry args={[0.045, 1.48, 0.06]} />
+            <meshStandardMaterial color="#D4A074" roughness={0.68} />
+          </mesh>
+          <mesh position={[0, 0.04, 0]} castShadow>
+            <boxGeometry args={[1.58, 0.045, 0.06]} />
+            <meshStandardMaterial color="#D4A074" roughness={0.68} />
+          </mesh>
+        </group>
+      </group>
+
+      {/* 1. Cozy Single Bed with Dual-State Quilt */}
       <group name="StandIn_Bed">
-        {/* Wood Frame */}
         <mesh position={[-1.49, 0.14, -0.89]} castShadow receiveShadow>
           <boxGeometry args={[1.26, 0.24, 1.9]} />
           <meshStandardMaterial color="#C99364" roughness={0.74} />
         </mesh>
-        {/* Headboard */}
         <mesh position={[-1.49, 0.52, -1.81]} castShadow receiveShadow>
           <boxGeometry args={[1.26, 0.62, 0.08]} />
           <meshStandardMaterial color="#BE8758" roughness={0.74} />
         </mesh>
-        {/* Cream Mattress (top at Y = 0.39) */}
         <mesh position={[-1.49, 0.32, -0.88]} castShadow receiveShadow>
           <boxGeometry args={[1.2, 0.14, 1.82]} />
           <meshStandardMaterial color="#FFF8EE" roughness={0.88} />
         </mesh>
-        {/* Warm Peach Blanket */}
-        <mesh position={[-1.49, 0.335, -0.62]} castShadow receiveShadow>
-          <boxGeometry args={[1.22, 0.13, 1.26]} />
-          <meshStandardMaterial color="#F7C7B9" roughness={0.86} />
-        </mesh>
-        {/* Plump Pillow */}
+        {isMochiInBed ? (
+          <mesh position={[-1.49, 0.48, -0.74]} castShadow receiveShadow>
+            <boxGeometry args={[1.22, 0.24, 1.38]} />
+            <meshStandardMaterial color="#F7C7B9" roughness={0.86} />
+          </mesh>
+        ) : (
+          <mesh position={[-1.49, 0.34, -0.34]} castShadow receiveShadow>
+            <boxGeometry args={[1.22, 0.13, 0.72]} />
+            <meshStandardMaterial color="#F7C7B9" roughness={0.86} />
+          </mesh>
+        )}
         <mesh position={[-1.49, 0.43, -1.52]} castShadow receiveShadow>
           <boxGeometry args={[0.76, 0.1, 0.38]} />
           <meshStandardMaterial color="#FFFDF9" roughness={0.85} />
         </mesh>
       </group>
 
-      {/* 2. Study Desk & Stool (ROOM_OBSTACLES[1]: X -2.14..-1.38, Z 0.42..1.58; Stool top Y = 0.34 at [-1.18, 0.34, 1.0]) */}
+      {/* 2. Study Desk & Stool */}
       <group name="StandIn_Desk">
-        {/* Tabletop */}
         <mesh position={[-1.76, 0.6, 1.0]} castShadow receiveShadow>
           <boxGeometry args={[0.76, 0.06, 1.16]} />
           <meshStandardMaterial color="#CA9466" roughness={0.7} />
         </mesh>
-        {/* Desk Side Panels */}
-        <mesh position={[-1.76, 0.3, 0.46]} castShadow receiveShadow>
-          <boxGeometry args={[0.7, 0.58, 0.06]} />
-          <meshStandardMaterial color="#BA8456" roughness={0.74} />
+        <mesh position={[-1.18, 0.31, 1.0]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.2, 0.19, 0.06, 22]} />
+          <meshStandardMaterial color="#F7E4CE" roughness={0.82} />
         </mesh>
-        <mesh position={[-1.76, 0.3, 1.54]} castShadow receiveShadow>
-          <boxGeometry args={[0.7, 0.58, 0.06]} />
-          <meshStandardMaterial color="#BA8456" roughness={0.74} />
-        </mesh>
-        {/* Open Journal Notebook */}
-        <mesh position={[-1.62, 0.64, 1.0]} rotation={[0, 0.08, 0]} castShadow receiveShadow>
-          <boxGeometry args={[0.26, 0.02, 0.36]} />
-          <meshStandardMaterial color="#FFF9F0" roughness={0.9} />
-        </mesh>
-        {/* Warm Desk Lamp matching ROOM_BOUNDS.deskLampLightPos [-1.88, 0.92, 0.62] */}
-        <mesh position={[-1.92, 0.64, 0.62]} castShadow>
-          <cylinderGeometry args={[0.08, 0.1, 0.03, 16]} />
-          <meshStandardMaterial color="#E2A45B" roughness={0.45} />
-        </mesh>
-        <mesh position={[-1.92, 0.79, 0.62]} castShadow>
-          <cylinderGeometry args={[0.016, 0.016, 0.28, 10]} />
-          <meshStandardMaterial color="#C88A4B" roughness={0.45} />
-        </mesh>
-        <mesh position={[-1.88, 0.94, 0.62]} rotation={[0, 0, -0.35]} castShadow>
-          <coneGeometry args={[0.11, 0.14, 18, 1, true]} />
-          <meshStandardMaterial
-            color="#FCE6C4"
-            emissive="#FFB85C"
-            emissiveIntensity={0.45}
-            side={THREE.DoubleSide}
-          />
-        </mesh>
-
-        {/* Desk Stool centered at [-1.18, 0.34, 1.0] (seat top Y = 0.34) */}
-        <group position={[-1.18, 0, 1.0]}>
-          <mesh position={[0, 0.31, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.2, 0.19, 0.06, 22]} />
-            <meshStandardMaterial color="#F7E4CE" roughness={0.82} />
-          </mesh>
-          <mesh position={[0, 0.15, 0]} castShadow receiveShadow>
-            <cylinderGeometry args={[0.05, 0.09, 0.28, 14]} />
-            <meshStandardMaterial color="#C48E60" roughness={0.74} />
-          </mesh>
-        </group>
       </group>
 
-      {/* 3. Round Lazy Floor Cushion at [0.74, 0.06, 0.52] (top Y = 0.12) */}
-      <mesh position={[0.74, 0.06, 0.52]} scale={[1, 0.36, 1]} castShadow receiveShadow>
+      {/* 3. Pastel PC Gaming Station (`pc_desk` on Right Wall X = 1.4..2.12, Z = 0.55) */}
+      <group name="StandIn_PCDesk">
+        <mesh position={[1.76, 0.62, 0.55]} castShadow receiveShadow>
+          <boxGeometry args={[0.72, 0.06, 1.32]} />
+          <meshStandardMaterial color="#FFF3EB" roughness={0.65} />
+        </mesh>
+        {/* Widescreen Pastel Gaming Monitor */}
+        <mesh position={[1.86, 0.96, 0.55]} rotation={[0, -Math.PI / 2, 0]} castShadow>
+          <boxGeometry args={[0.76, 0.44, 0.04]} />
+          <meshStandardMaterial
+            color="#FCEBF2"
+            emissive="#A8D8FF"
+            emissiveIntensity={isMochiGaming ? 0.65 : 0.22}
+          />
+        </mesh>
+        {/* Headset on Desk Stand (hidden while Mochi is wearing it!) */}
+        {!isMochiGaming && (
+          <mesh position={[1.74, 0.78, 1.02]} castShadow>
+            <torusGeometry args={[0.09, 0.022, 10, 20, Math.PI]} />
+            <meshStandardMaterial color="#F6B0C6" roughness={0.45} />
+          </mesh>
+        )}
+        {/* Pastel Gaming Chair Seat at [1.16, 0.36, 0.55] */}
+        <mesh position={[1.16, 0.33, 0.55]} castShadow receiveShadow>
+          <cylinderGeometry args={[0.23, 0.22, 0.07, 22]} />
+          <meshStandardMaterial color="#FAD4E0" roughness={0.78} />
+        </mesh>
+      </group>
+
+      {/* 4. Round Lazy Floor Cushion at [0.36, 0.06, 0.52] */}
+      <mesh position={[0.36, 0.06, 0.52]} scale={[1, 0.36, 1]} castShadow receiveShadow>
         <sphereGeometry args={[0.34, 24, 16]} />
         <meshStandardMaterial color="#F8C8A0" roughness={0.88} />
       </mesh>
 
-      {/* 4. Wooden Wardrobe (ROOM_OBSTACLES[2]: X 1.48..2.18, Z -1.88..-1.0) */}
-      <group position={[1.82, 0.96, -1.44]}>
-        <mesh castShadow receiveShadow>
-          <boxGeometry args={[0.66, 1.92, 0.86]} />
-          <meshStandardMaterial color="#C68F62" roughness={0.74} />
-        </mesh>
-        <mesh position={[-0.335, 0.02, -0.2]} receiveShadow>
-          <boxGeometry args={[0.02, 1.72, 0.36]} />
-          <meshStandardMaterial color="#D9A87C" roughness={0.74} />
-        </mesh>
-        <mesh position={[-0.335, 0.02, 0.2]} receiveShadow>
-          <boxGeometry args={[0.02, 1.72, 0.36]} />
-          <meshStandardMaterial color="#D9A87C" roughness={0.74} />
-        </mesh>
-      </group>
+      {/* 5. Wooden Wardrobe */}
+      <mesh position={[1.82, 0.96, -1.44]} castShadow receiveShadow>
+        <boxGeometry args={[0.66, 1.92, 0.86]} />
+        <meshStandardMaterial color="#C68F62" roughness={0.74} />
+      </mesh>
     </group>
   );
 };
 
+interface CutawayNodeRefs {
+  wallFront: THREE.Object3D[];
+  wallRight: THREE.Object3D[];
+  wallLeft: THREE.Object3D[];
+  wallBack: THREE.Object3D[];
+  ceiling: THREE.Object3D[];
+  quiltCovered: THREE.Object3D[];
+  quiltFolded: THREE.Object3D[];
+  quiltLegacy: THREE.Object3D[];
+  headsetOnStand: THREE.Object3D[];
+}
+
 export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
   placedGifts,
+  isMochiInBed = false,
+  isMochiGaming = false,
   onSelectAnchor,
   onSelectFloorPoint,
   onTapWardrobe,
@@ -442,11 +482,33 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
   const [ripples, setRipples] = useState<GroundRipple[]>([]);
   const rippleIdRef = useRef(0);
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
+  const pcLightRef = useRef<THREE.PointLight | null>(null);
 
-  // Clone and configure shadows on `cozy_bedroom.glb` once loaded
-  const { roomScene, embeddedGiftIds } = useMemo(() => {
+  // Supplementary enclosing walls refs (only rendered if an older cached GLB lacks right/front/ceiling)
+  const suppRightRef = useRef<THREE.Group | null>(null);
+  const suppFrontRef = useRef<THREE.Group | null>(null);
+  const suppCeilingRef = useRef<THREE.Group | null>(null);
+
+  // Clone and index `cozy_bedroom.glb` walls, ceiling, dual quilts, PC headset stand, & gifts
+  const { roomScene, embeddedGiftIds, nodeRefs } = useMemo(() => {
+    const emptyRefs: CutawayNodeRefs = {
+      wallFront: [],
+      wallRight: [],
+      wallLeft: [],
+      wallBack: [],
+      ceiling: [],
+      quiltCovered: [],
+      quiltFolded: [],
+      quiltLegacy: [],
+      headsetOnStand: [],
+    };
+
     if (!gltf) {
-      return { roomScene: null, embeddedGiftIds: new Set<string>() };
+      return {
+        roomScene: null,
+        embeddedGiftIds: new Set<string>(),
+        nodeRefs: emptyRefs,
+      };
     }
 
     const cloned = gltf.scene.clone(true);
@@ -459,21 +521,55 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
         mesh.castShadow = !isTransparentGlassMesh(mesh);
       }
 
+      const n = obj.name;
+      if (n === 'Wall_Front' || n.startsWith('Wall_Front')) {
+        emptyRefs.wallFront.push(obj);
+      } else if (
+        n === 'Wall_Right' ||
+        n.startsWith('Wall_Right') ||
+        n === 'Decor_GamingNeon' ||
+        n.startsWith('Decor_GamingNeon')
+      ) {
+        emptyRefs.wallRight.push(obj);
+      } else if (n === 'Wall_Left' || n.startsWith('Wall_Left')) {
+        emptyRefs.wallLeft.push(obj);
+      } else if (
+        n === 'Wall_Back' ||
+        n.startsWith('Wall_Back') ||
+        n === 'Window_Group'
+      ) {
+        emptyRefs.wallBack.push(obj);
+      } else if (n === 'Ceiling_Group' || n.startsWith('Ceiling_')) {
+        emptyRefs.ceiling.push(obj);
+      } else if (n === 'Bed_Quilt_Covered' || n.startsWith('Bed_Quilt_Covered')) {
+        emptyRefs.quiltCovered.push(obj);
+      } else if (n === 'Bed_Quilt_Folded' || n.startsWith('Bed_Quilt_Folded')) {
+        emptyRefs.quiltFolded.push(obj);
+      } else if (n === 'Bed_Quilt') {
+        emptyRefs.quiltLegacy.push(obj);
+      } else if (n === 'PC_Headset_OnStand' || n.startsWith('PC_Headset_OnStand')) {
+        emptyRefs.headsetOnStand.push(obj);
+      }
+
       for (const [giftId, nodeName] of Object.entries(GIFT_NODE_MAP)) {
         if (
-          obj.name === nodeName ||
-          obj.name.startsWith(`${nodeName}.`) ||
-          obj.name.toLowerCase() === nodeName.toLowerCase()
+          n === nodeName ||
+          n.startsWith(`${nodeName}.`) ||
+          n.toLowerCase() === nodeName.toLowerCase()
         ) {
           foundGifts.add(giftId);
         }
       }
     });
 
-    return { roomScene: cloned, embeddedGiftIds: foundGifts };
+    return {
+      roomScene: cloned,
+      embeddedGiftIds: foundGifts,
+      nodeRefs: emptyRefs,
+    };
   }, [gltf]);
 
-  // Dynamically toggle embedded `Gift_*` node visibility whenever `placedGifts` changes
+  // Dynamically toggle embedded `Gift_*` visibility
   useEffect(() => {
     if (!roomScene) return;
     roomScene.traverse((obj) => {
@@ -488,6 +584,67 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
       }
     });
   }, [roomScene, placedGifts]);
+
+  // Dynamically toggle Dual-State Bed Quilt (`Bed_Quilt_Covered` vs `Bed_Quilt_Folded`)
+  useEffect(() => {
+    for (const obj of nodeRefs.quiltCovered) {
+      obj.visible = Boolean(isMochiInBed);
+    }
+    for (const obj of nodeRefs.quiltFolded) {
+      obj.visible = !isMochiInBed;
+    }
+    if (nodeRefs.quiltCovered.length === 0 && nodeRefs.quiltLegacy.length > 0) {
+      for (const obj of nodeRefs.quiltLegacy) {
+        obj.visible = !isMochiInBed;
+      }
+    }
+  }, [nodeRefs, isMochiInBed]);
+
+  // Dynamically toggle PC Headset on Desk Stand (`PC_Headset_OnStand`)
+  useEffect(() => {
+    for (const obj of nodeRefs.headsetOnStand) {
+      obj.visible = !isMochiGaming;
+    }
+  }, [nodeRefs, isMochiGaming]);
+
+  // Smart 60fps Interior 4-Wall & Ceiling Auto-Cutaway + Pastel PC Monitor Light Lerp
+  useFrame(({ camera }, rawDelta) => {
+    const dt = Math.min(rawDelta, 0.1);
+    const showFront = camera.position.z < 0.45;
+    const showRight = camera.position.x < 1.55;
+    const showLeft = camera.position.x > -1.55;
+    const showBack = camera.position.z > -1.35;
+    const showCeiling = camera.position.y < 2.42;
+
+    for (let i = 0; i < nodeRefs.wallFront.length; i++) {
+      nodeRefs.wallFront[i].visible = showFront;
+    }
+    for (let i = 0; i < nodeRefs.wallRight.length; i++) {
+      nodeRefs.wallRight[i].visible = showRight;
+    }
+    for (let i = 0; i < nodeRefs.wallLeft.length; i++) {
+      nodeRefs.wallLeft[i].visible = showLeft;
+    }
+    for (let i = 0; i < nodeRefs.wallBack.length; i++) {
+      nodeRefs.wallBack[i].visible = showBack;
+    }
+    for (let i = 0; i < nodeRefs.ceiling.length; i++) {
+      nodeRefs.ceiling[i].visible = showCeiling;
+    }
+
+    if (suppRightRef.current) suppRightRef.current.visible = showRight;
+    if (suppFrontRef.current) suppFrontRef.current.visible = showFront;
+    if (suppCeilingRef.current) suppCeilingRef.current.visible = showCeiling;
+
+    if (pcLightRef.current) {
+      const targetIntensity = isMochiGaming ? 0.95 : 0.25;
+      pcLightRef.current.intensity = THREE.MathUtils.lerp(
+        pcLightRef.current.intensity,
+        targetIntensity,
+        1 - Math.exp(-dt * 6.0),
+      );
+    }
+  });
 
   const spawnRipple = (x: number, y: number, z: number) => {
     const id = ++rippleIdRef.current;
@@ -528,10 +685,9 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
     e.stopPropagation();
     const [tx, tz] = clampToWalkableFloor(e.point.x, e.point.z);
 
-    // Snap gently if user tapped right on a furniture approach spot
-    for (const key of ['cushion', 'window', 'desk', 'bed', 'wardrobe'] as const) {
+    for (const key of ['cushion', 'pc_desk', 'window', 'desk', 'bed', 'wardrobe'] as const) {
       const spec = ROOM_ANCHORS[key];
-      if (Math.hypot(tx - spec.approachPos[0], tz - spec.approachPos[2]) < 0.24) {
+      if (Math.hypot(tx - spec.approachPos[0], tz - spec.approachPos[2]) < 0.25) {
         spawnRipple(spec.approachPos[0], 0.01, spec.approachPos[2]);
         onSelectAnchor(key);
         if (key === 'wardrobe') onTapWardrobe?.();
@@ -543,15 +699,94 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
     onSelectFloorPoint([tx, ROOM_BOUNDS.floorY, tz]);
   };
 
+  const needsSuppRightWall = Boolean(roomScene && nodeRefs.wallRight.length === 0);
+  const needsSuppFrontWall = Boolean(roomScene && nodeRefs.wallFront.length === 0);
+  const needsSuppCeiling = Boolean(roomScene && nodeRefs.ceiling.length === 0);
+  const needsSuppCoveredQuilt = Boolean(
+    roomScene && isMochiInBed && nodeRefs.quiltCovered.length === 0,
+  );
+
   return (
     <group name="BedroomModel3D">
+      {/* Pastel PC Gaming Monitor Glow PointLight */}
+      <pointLight
+        ref={pcLightRef}
+        position={ROOM_BOUNDS.pcMonitorLightPos}
+        color="#C2D4FF"
+        intensity={isMochiGaming ? 0.95 : 0.25}
+        distance={2.2}
+        decay={1.6}
+      />
+
+      {/* Gentle Warm Overhead Ceiling PointLight */}
+      <pointLight
+        position={[0, 2.42, 0]}
+        color="#FFE6C8"
+        intensity={0.45}
+        distance={5.5}
+        decay={1.35}
+      />
+
       {/* Primary Bedroom Mesh: Hot-loads `/models/cozy_bedroom.glb`, with procedural fallback while building */}
-      {roomScene ? <primitive object={roomScene} /> : <ProceduralBedroomStandIn />}
+      {roomScene ? (
+        <>
+          <primitive object={roomScene} />
+
+          {/* Supplementary Enclosing Interior Shell ONLY if an older cached GLB lacks right/front/ceiling */}
+          {needsSuppRightWall && (
+            <group ref={suppRightRef}>
+              <mesh position={[2.22, 1.32, 0]} receiveShadow>
+                <boxGeometry args={[0.1, 2.66, 3.96]} />
+                <meshStandardMaterial color="#F6E8D8" roughness={0.88} />
+              </mesh>
+              <mesh position={[2.16, 0.08, 0]} receiveShadow>
+                <boxGeometry args={[0.03, 0.16, 3.88]} />
+                <meshStandardMaterial color="#C89668" roughness={0.76} />
+              </mesh>
+            </group>
+          )}
+
+          {needsSuppFrontWall && (
+            <group ref={suppFrontRef}>
+              <mesh position={[0, 1.32, 1.94]} receiveShadow>
+                <boxGeometry args={[4.52, 2.66, 0.1]} />
+                <meshStandardMaterial color="#F6E8D8" roughness={0.88} />
+              </mesh>
+            </group>
+          )}
+
+          {needsSuppCeiling && (
+            <group ref={suppCeilingRef}>
+              <mesh position={[0, 2.68, 0]} receiveShadow>
+                <boxGeometry args={[4.52, 0.08, 3.98]} />
+                <meshStandardMaterial color="#FAF1E6" roughness={0.9} />
+              </mesh>
+              {[-1.25, 0, 1.25].map((bx) => (
+                <mesh key={bx} position={[bx, 2.6, 0]} receiveShadow>
+                  <boxGeometry args={[0.11, 0.09, 3.88]} />
+                  <meshStandardMaterial color="#C89668" roughness={0.78} />
+                </mesh>
+              ))}
+            </group>
+          )}
+
+          {needsSuppCoveredQuilt && (
+            <mesh position={[-1.48, 0.49, -0.75]} castShadow receiveShadow>
+              <boxGeometry args={[1.2, 0.24, 1.34]} />
+              <meshStandardMaterial color="#F7DFD0" roughness={0.9} />
+            </mesh>
+          )}
+        </>
+      ) : (
+        <ProceduralBedroomStandIn
+          isMochiInBed={isMochiInBed}
+          isMochiGaming={isMochiGaming}
+        />
+      )}
 
       {/* Render any placed gifts not already embedded as `Gift_*` nodes inside `cozy_bedroom.glb` */}
       {placedGifts.map((giftId) => {
         if (roomScene && embeddedGiftIds.has(giftId)) {
-          // Invisible hit box over embedded gift so tapping it still triggers `onTapGift`
           const spec = GIFT_3D_ANCHORS[giftId];
           if (!spec) return null;
           return (
@@ -582,7 +817,7 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
         );
       })}
 
-      {/* 5 Invisible Interactive 3D Furniture Hit Zones (`desk`, `bed`, `window`, `cushion`, `wardrobe`) */}
+      {/* 6 Invisible Interactive 3D Furniture Hit Zones (`desk`, `pc_desk`, `bed`, `window`, `cushion`, `wardrobe`) */}
       {FURNITURE_HIT_ZONES.map((zone) => (
         <mesh
           key={zone.anchorId}
@@ -597,7 +832,7 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
 
       {/* Clickable Walkable Floor Plane */}
       <mesh
-        position={[0, 0.003, 0.015]}
+        position={[0, 0.003, 0.01]}
         rotation={[-Math.PI / 2, 0, 0]}
         onPointerDown={recordPointerDown}
         onClick={handleFloorClick}

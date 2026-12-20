@@ -8,6 +8,10 @@ export type ManualSpatialCommand =
       anchorId: RoomAnchorId;
       issuedAt: number;
       expiresAt: number;
+      wearHeadset?: boolean;
+      activitySubtitle?: string;
+      thought?: string;
+      sourceTag?: 'manual' | 'agent';
     }
   | {
       kind: 'floor';
@@ -22,6 +26,7 @@ export interface DailyRoutineInput {
   timer: TimerDto;
   chatOpen: boolean;
   feedTrayOpen?: boolean;
+  voiceCallActive?: boolean;
   manualCommand: ManualSpatialCommand | null;
   previewDecimalHour?: number | null;
 }
@@ -31,30 +36,48 @@ export interface DailyRoutineState {
   customFloorTarget: [number, number, number] | null;
   statusSubtitle: string;
   ambientThought: string | null;
-  source: 'chat' | 'feed' | 'manual' | 'timer' | 'schedule';
+  source: 'chat' | 'feed' | 'voice' | 'agent' | 'manual' | 'timer' | 'schedule';
   isNightHours: boolean;
+  wearHeadset: boolean;
+}
+
+export interface AgentSpatialCommandOptions {
+  holdMs?: number;
+  wearHeadset?: boolean;
+  activitySubtitle?: string;
+  thought?: string;
 }
 
 const MANUAL_HOLD_MS = 65_000;
+const AGENT_HOLD_MS = 120_000;
 
 export function getDecimalHour(nowMs: number): number {
   const d = new Date(nowMs);
   return d.getHours() + d.getMinutes() / 60 + d.getSeconds() / 3600;
 }
 
-function getManualSubtitle(anchorId: RoomAnchorId, isNight: boolean, isEvening: boolean, theme: RoomTheme): string {
+function getManualSubtitle(
+  anchorId: RoomAnchorId,
+  isNight: boolean,
+  isEvening: boolean,
+  theme: RoomTheme,
+): string {
   switch (anchorId) {
     case 'desk':
       return isNight ? '正借着暖黄小台灯写日记' : '正坐在书桌前认真写手账';
+    case 'pc_desk':
+      return isNight
+        ? '正戴着猫耳耳机在屏幕光下打游戏'
+        : '正戴着猫耳耳机认真打游戏';
     case 'bed':
-      return isNight ? '已经爬上小床盖好被子睡着啦 💤' : '正窝在小床上打盹休息';
+      return isNight ? '已经钻进温暖被窝呼呼大睡啦 💤' : '正钻进软绵被窝里小憩打盹';
     case 'window':
       if (theme === 'rainy') return '正趴在窗边听雨滴敲窗户';
-      if (isNight) return '正趴在窗边安静看月亮';
+      if (isNight) return '正趴在窗边安静看弯弯月亮';
       if (isEvening) return '正趴在窗边看橘色晚霞';
       return '正趴在窗边看清晨的风景';
     case 'cushion':
-      return '正坐在地毯软垫上晃脚放空';
+      return '正坐在地毯软垫上晃脚哼歌';
     case 'wardrobe':
       return ROOM_ANCHORS.wardrobe.activityLabel;
     default:
@@ -62,33 +85,47 @@ function getManualSubtitle(anchorId: RoomAnchorId, isNight: boolean, isEvening: 
   }
 }
 
-export function getAnchorAmbientThought(anchorId: RoomAnchorId, theme: RoomTheme, isNight: boolean): string | null {
+export function getAnchorAmbientThought(
+  anchorId: RoomAnchorId,
+  theme: RoomTheme,
+  isNight: boolean,
+): string | null {
   switch (anchorId) {
     case 'desk':
       return isNight ? '把今天开心的小事记下来…' : '手账这一页贴什么好呢～';
+    case 'pc_desk':
+      return isNight ? '嘿嘿，睡前再赢最后一把～' : '戴好猫耳耳机，冲呀～！';
     case 'window':
       if (theme === 'rainy') return '听雨滴敲窗户的声音…';
-      if (theme === 'sakura') return '有樱花花瓣飘过去啦～';
+      if (theme === 'sakura') return '有樱花花瓣飘过窗台啦～';
       if (isNight || theme === 'starry') return '今晚的月亮好温柔呀';
-      return '外面的云朵软绵绵的…';
+      return '窗外的微风吹得好舒服…';
     case 'cushion':
-      return '晃晃脚发呆真舒服～';
+      return '晃晃脚哼首歌真舒服～';
     case 'bed':
-      return '呼…再眯一小会儿…';
+      return '呼…被窝里暖洋洋的…';
     case 'wardrobe':
-      return '今天穿哪件好看呢～';
+      return '今天换哪套衣服好看呢～';
     default:
       return null;
   }
 }
 
 /**
- * Pure deterministic evaluator mapping real-world clock hour (or preview override),
- * active companion timer, chat co-frame state, and manual user furniture/floor commands
- * into Mochi's 3D target anchor & warm Chinese status subtitle.
+ * Autonomous Life Utility AI mapping real-world clock windows, active companion timers,
+ * voice/chat co-frame interaction, and conversational agent commands into Mochi's live 3D routine.
  */
 export function evaluateDailyRoutine(input: DailyRoutineInput): DailyRoutineState {
-  const { nowMs, theme, timer, chatOpen, feedTrayOpen = false, manualCommand, previewDecimalHour } = input;
+  const {
+    nowMs,
+    theme,
+    timer,
+    chatOpen,
+    feedTrayOpen = false,
+    voiceCallActive = false,
+    manualCommand,
+    previewDecimalHour,
+  } = input;
 
   const decimalHour =
     typeof previewDecimalHour === 'number' && Number.isFinite(previewDecimalHour)
@@ -98,7 +135,45 @@ export function evaluateDailyRoutine(input: DailyRoutineInput): DailyRoutineStat
   const isNightHours = decimalHour >= 20.5 || decimalHour < 6.5 || theme === 'starry';
   const isEveningHours = decimalHour >= 17.5 && decimalHour < 20.5;
 
-  // 1. Co-frame chat or snack feeding: bring her warmly face-to-face near center
+  const hasActiveAgentCommand =
+    manualCommand !== null &&
+    manualCommand.kind === 'anchor' &&
+    manualCommand.sourceTag === 'agent' &&
+    manualCommand.expiresAt > nowMs;
+
+  // 1. Fresh conversational Agent command (e.g. "去打游戏吧" / "去睡觉吧") takes immediate effect
+  if (hasActiveAgentCommand && manualCommand.kind === 'anchor') {
+    const spec = ROOM_ANCHORS[manualCommand.anchorId] ?? ROOM_ANCHORS.center;
+    const wearHeadset = manualCommand.wearHeadset ?? Boolean(spec.wearHeadset);
+    return {
+      targetAnchorId: manualCommand.anchorId,
+      customFloorTarget: null,
+      statusSubtitle:
+        manualCommand.activitySubtitle ||
+        getManualSubtitle(manualCommand.anchorId, isNightHours, isEveningHours, theme),
+      ambientThought:
+        manualCommand.thought ??
+        getAnchorAmbientThought(manualCommand.anchorId, theme, isNightHours),
+      source: 'agent',
+      isNightHours,
+      wearHeadset,
+    };
+  }
+
+  // 2. Live In-Scene Voice Call: face-to-face eye-level companion framing
+  if (voiceCallActive) {
+    return {
+      targetAnchorId: 'center',
+      customFloorTarget: null,
+      statusSubtitle: '正面对面和你实时语音通话中',
+      ambientThought: null,
+      source: 'voice',
+      isNightHours,
+      wearHeadset: false,
+    };
+  }
+
+  // 3. Co-Frame Chat or Snack Feeding: bring her warmly face-to-face near center
   if (chatOpen) {
     const keepNearbyFloor =
       manualCommand &&
@@ -111,11 +186,13 @@ export function evaluateDailyRoutine(input: DailyRoutineInput): DailyRoutineStat
 
     return {
       targetAnchorId: 'center',
-      customFloorTarget: keepNearbyFloor && manualCommand?.kind === 'floor' ? manualCommand.point : null,
+      customFloorTarget:
+        keepNearbyFloor && manualCommand?.kind === 'floor' ? manualCommand.point : null,
       statusSubtitle: '正面对面认真听你说话',
       ambientThought: null,
       source: 'chat',
       isNightHours,
+      wearHeadset: false,
     };
   }
 
@@ -127,10 +204,11 @@ export function evaluateDailyRoutine(input: DailyRoutineInput): DailyRoutineStat
       ambientThought: null,
       source: 'feed',
       isNightHours,
+      wearHeadset: false,
     };
   }
 
-  // 2. Manual user tap on 3D furniture, quick-action chip, or walkable floor
+  // 4. Manual user tap on 3D furniture or walkable floor
   if (manualCommand && manualCommand.expiresAt > nowMs) {
     if (manualCommand.kind === 'floor') {
       return {
@@ -140,20 +218,27 @@ export function evaluateDailyRoutine(input: DailyRoutineInput): DailyRoutineStat
         ambientThought: null,
         source: 'manual',
         isNightHours,
+        wearHeadset: false,
       };
     }
 
+    const spec = ROOM_ANCHORS[manualCommand.anchorId] ?? ROOM_ANCHORS.center;
     return {
       targetAnchorId: manualCommand.anchorId,
       customFloorTarget: null,
-      statusSubtitle: getManualSubtitle(manualCommand.anchorId, isNightHours, isEveningHours, theme),
-      ambientThought: getAnchorAmbientThought(manualCommand.anchorId, theme, isNightHours),
+      statusSubtitle:
+        manualCommand.activitySubtitle ||
+        getManualSubtitle(manualCommand.anchorId, isNightHours, isEveningHours, theme),
+      ambientThought:
+        manualCommand.thought ??
+        getAnchorAmbientThought(manualCommand.anchorId, theme, isNightHours),
       source: 'manual',
       isNightHours,
+      wearHeadset: manualCommand.wearHeadset ?? Boolean(spec.wearHeadset),
     };
   }
 
-  // 3. Active companion timer overrides clock routine
+  // 5. Active companion timer overrides clock routine
   if (timer.active) {
     switch (timer.activity) {
       case 'focus':
@@ -164,124 +249,180 @@ export function evaluateDailyRoutine(input: DailyRoutineInput): DailyRoutineStat
           ambientThought: '一起专心加油哦～',
           source: 'timer',
           isNightHours,
+          wearHeadset: false,
         };
       case 'sleep':
         return {
           targetAnchorId: 'bed',
           customFloorTarget: null,
-          statusSubtitle: '已经爬上小床盖好被子睡着啦 💤',
+          statusSubtitle: '已经钻进温暖被窝陪你入睡啦 💤',
           ambientThought: '晚安，好梦…',
           source: 'timer',
           isNightHours,
+          wearHeadset: false,
         };
       case 'watch_drama':
         return {
-          targetAnchorId: 'cushion',
+          targetAnchorId: 'pc_desk',
           customFloorTarget: null,
-          statusSubtitle: '正坐在地毯软垫上陪你追剧',
+          statusSubtitle: '正戴着耳机在屏幕前陪你同步追剧',
           ambientThought: '这一集好精彩呀～',
           source: 'timer',
           isNightHours,
+          wearHeadset: true,
         };
       case 'gaming':
         return {
-          targetAnchorId: 'cushion',
+          targetAnchorId: 'pc_desk',
           customFloorTarget: null,
-          statusSubtitle: '正坐在地毯软垫上为你加油',
-          ambientThought: '差一点就过关啦！',
+          statusSubtitle: '正戴着猫耳耳机陪你并肩打游戏',
+          ambientThought: '这把稳啦，冲冲冲！',
           source: 'timer',
           isNightHours,
+          wearHeadset: true,
         };
     }
   }
 
-  // 4. Autonomous Real-World Clock Daily Schedule
-  const cycleSlot = Math.floor(nowMs / 45_000) % 2;
+  // 6. Autonomous Micro-Routine Utility AI (~38s lively rotation across bedroom life spots)
+  const microSlot = Math.floor(nowMs / 38_000);
 
-  // 23:30–07:00
+  // Late Night (23:30–07:00): tucked under cozy bed quilt sleeping
   if (decimalHour >= 23.5 || decimalHour < 7.0) {
     return {
       targetAnchorId: 'bed',
       customFloorTarget: null,
-      statusSubtitle: '已经爬上小床盖好被子睡着啦 💤',
+      statusSubtitle: '已经钻进温暖被窝呼呼大睡啦 💤',
       ambientThought: getAnchorAmbientThought('bed', theme, true),
       source: 'schedule',
       isNightHours: true,
+      wearHeadset: false,
     };
   }
 
-  // 07:00–09:30
+  // Morning (07:00–09:30): alternates window & desk
   if (decimalHour >= 7.0 && decimalHour < 9.5) {
-    return {
-      targetAnchorId: 'window',
-      customFloorTarget: null,
-      statusSubtitle: '正趴在窗边看清晨的风景',
-      ambientThought: getAnchorAmbientThought('window', theme, false),
-      source: 'schedule',
-      isNightHours,
-    };
-  }
-
-  // 09:30–12:30
-  if (decimalHour >= 9.5 && decimalHour < 12.5) {
-    return {
-      targetAnchorId: 'desk',
-      customFloorTarget: null,
-      statusSubtitle: '正坐在书桌前认真写手账',
-      ambientThought: getAnchorAmbientThought('desk', theme, isNightHours),
-      source: 'schedule',
-      isNightHours,
-    };
-  }
-
-  // 12:30–14:30
-  if (decimalHour >= 12.5 && decimalHour < 14.5) {
-    return {
-      targetAnchorId: 'cushion',
-      customFloorTarget: null,
-      statusSubtitle: '正坐在地毯软垫上晃脚午休',
-      ambientThought: getAnchorAmbientThought('cushion', theme, isNightHours),
-      source: 'schedule',
-      isNightHours,
-    };
-  }
-
-  // 14:30–17:30: alternates 'desk' and 'cushion' every ~45s if idle
-  if (decimalHour >= 14.5 && decimalHour < 17.5) {
-    const pick: RoomAnchorId = cycleSlot === 0 ? 'desk' : 'cushion';
+    const pick: RoomAnchorId = microSlot % 2 === 0 ? 'window' : 'desk';
     return {
       targetAnchorId: pick,
       customFloorTarget: null,
       statusSubtitle:
-        pick === 'desk' ? '正坐在书桌前认真写手账' : '正坐在地毯软垫上晃脚午休',
-      ambientThought: getAnchorAmbientThought(pick, theme, isNightHours),
+        pick === 'window' ? '正趴在窗边看清晨的风景' : '正坐在书桌前列今日小计划',
+      ambientThought: getAnchorAmbientThought(pick, theme, false),
       source: 'schedule',
       isNightHours,
+      wearHeadset: false,
     };
   }
 
-  // 17:30–20:30
-  if (decimalHour >= 17.5 && decimalHour < 20.5) {
+  // Daytime (09:30–17:30): rotates across desk -> pc_desk (headset) -> cushion -> window
+  if (decimalHour >= 9.5 && decimalHour < 17.5) {
+    const dayCycle: {
+      id: RoomAnchorId;
+      subtitle: string;
+      thought: string;
+      headset: boolean;
+    }[] = [
+      {
+        id: 'desk',
+        subtitle: '正坐在书桌前认真写手账',
+        thought: '手账这一页贴张小贴纸吧～',
+        headset: false,
+      },
+      {
+        id: 'pc_desk',
+        subtitle: '正戴上猫耳耳机打两把游戏',
+        thought: '戴好猫耳耳机，准备开局啦～！',
+        headset: true,
+      },
+      {
+        id: 'cushion',
+        subtitle: '正坐在地毯软垫上晃脚哼歌',
+        thought: '啦啦～晃晃小脚真舒服～',
+        headset: false,
+      },
+      {
+        id: 'window',
+        subtitle: '正去窗边伸懒腰吹吹微风',
+        thought:
+          theme === 'rainy'
+            ? '听窗外淅沥沥的小雨声…'
+            : '伸个懒腰，外面的风好舒服～',
+        headset: false,
+      },
+    ];
+    const item = dayCycle[microSlot % dayCycle.length];
     return {
-      targetAnchorId: 'window',
+      targetAnchorId: item.id,
       customFloorTarget: null,
-      statusSubtitle: '正趴在窗边看橘色晚霞',
-      ambientThought: getAnchorAmbientThought('window', theme, isNightHours),
+      statusSubtitle: item.subtitle,
+      ambientThought: item.thought,
       source: 'schedule',
       isNightHours,
+      wearHeadset: item.headset,
     };
   }
 
-  // 20:30–23:30: alternates 'window' and 'desk' every ~45s
-  const nightPick: RoomAnchorId = cycleSlot === 0 ? 'window' : 'desk';
+  // Evening (17:30–20:30): alternates window (sunset) & pc_desk (headset video/gaming)
+  if (decimalHour >= 17.5 && decimalHour < 20.5) {
+    const isWin = microSlot % 2 === 0;
+    if (isWin) {
+      return {
+        targetAnchorId: 'window',
+        customFloorTarget: null,
+        statusSubtitle: theme === 'rainy' ? '正趴在窗边看傍晚雨景' : '正趴在窗边看橘色晚霞',
+        ambientThought: getAnchorAmbientThought('window', theme, isNightHours),
+        source: 'schedule',
+        isNightHours,
+        wearHeadset: false,
+      };
+    }
+    return {
+      targetAnchorId: 'pc_desk',
+      customFloorTarget: null,
+      statusSubtitle: '正戴着猫耳耳机看视频打游戏',
+      ambientThought: '这段BGM好好听呀～',
+      source: 'schedule',
+      isNightHours,
+      wearHeadset: true,
+    };
+  }
+
+  // Night (20:30–23:30): rotates across desk (lamp diary), pc_desk (night gaming), and window (moonlight)
+  const nightCycle: {
+    id: RoomAnchorId;
+    subtitle: string;
+    thought: string;
+    headset: boolean;
+  }[] = [
+    {
+      id: 'desk',
+      subtitle: '正借着暖黄小台灯写日记',
+      thought: '把今天和你聊的话记在日记里…',
+      headset: false,
+    },
+    {
+      id: 'pc_desk',
+      subtitle: '正戴着猫耳耳机打晚间游戏',
+      thought: '嘿嘿，睡前再打最后一把～',
+      headset: true,
+    },
+    {
+      id: 'window',
+      subtitle: '正趴在窗边安静看弯弯月亮',
+      thought: '今晚的月亮好温柔呀…',
+      headset: false,
+    },
+  ];
+  const nightItem = nightCycle[microSlot % nightCycle.length];
   return {
-    targetAnchorId: nightPick,
+    targetAnchorId: nightItem.id,
     customFloorTarget: null,
-    statusSubtitle:
-      nightPick === 'window' ? '正趴在窗边安静看月亮' : '正借着暖黄小台灯写日记',
-    ambientThought: getAnchorAmbientThought(nightPick, theme, true),
+    statusSubtitle: nightItem.subtitle,
+    ambientThought: nightItem.thought,
     source: 'schedule',
     isNightHours: true,
+    wearHeadset: nightItem.headset,
   };
 }
 
@@ -290,6 +431,7 @@ export interface UseDailyRoutineOptions {
   timer: TimerDto;
   chatOpen: boolean;
   feedTrayOpen?: boolean;
+  voiceCallActive?: boolean;
   previewDecimalHour?: number | null;
 }
 
@@ -298,6 +440,7 @@ export function useDailyRoutineBrain({
   timer,
   chatOpen,
   feedTrayOpen = false,
+  voiceCallActive = false,
   previewDecimalHour = null,
 }: UseDailyRoutineOptions) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
@@ -318,8 +461,28 @@ export function useDailyRoutineBrain({
       anchorId,
       issuedAt: now,
       expiresAt: now + holdMs,
+      sourceTag: 'manual',
     });
   }, []);
+
+  const commandFromAgent = useCallback(
+    (anchorId: RoomAnchorId, opts?: AgentSpatialCommandOptions) => {
+      const now = Date.now();
+      const holdMs = opts?.holdMs ?? AGENT_HOLD_MS;
+      setNowMs(now);
+      setManualCommand({
+        kind: 'anchor',
+        anchorId,
+        issuedAt: now,
+        expiresAt: now + holdMs,
+        wearHeadset: opts?.wearHeadset,
+        activitySubtitle: opts?.activitySubtitle,
+        thought: opts?.thought,
+        sourceTag: 'agent',
+      });
+    },
+    [],
+  );
 
   const commandFloorPoint = useCallback((point: [number, number, number], holdMs = 35_000) => {
     const now = Date.now();
@@ -345,16 +508,27 @@ export function useDailyRoutineBrain({
         timer,
         chatOpen,
         feedTrayOpen,
+        voiceCallActive,
         manualCommand,
         previewDecimalHour,
       }),
-    [nowMs, theme, timer, chatOpen, feedTrayOpen, manualCommand, previewDecimalHour],
+    [
+      nowMs,
+      theme,
+      timer,
+      chatOpen,
+      feedTrayOpen,
+      voiceCallActive,
+      manualCommand,
+      previewDecimalHour,
+    ],
   );
 
   return {
     routine,
     manualCommand,
     commandAnchor,
+    commandFromAgent,
     commandFloorPoint,
     clearManualCommand,
   };

@@ -29,59 +29,87 @@ interface SkyPalette {
   deskLampIntensity: number;
   cloudColor: string;
   cloudEmissive: string;
+  hillNear: string;
+  hillFar: string;
+  foliageMain: string;
+  foliageAccent: string;
+  cottageWall: string;
+  cottageRoof: string;
+  windowGlowOpacity: number;
 }
 
 const SKY_PALETTES: Record<SkyVisualMode, SkyPalette> = {
   morning: {
     canvasBg: '#F6E8DE',
-    zenith: '#93CCF2',
-    mid: '#FBD7E0',
+    zenith: '#8CC8F0',
+    mid: '#FAD6E0',
     horizon: '#FFF4E4',
     hemiSky: '#FFF6FA',
     hemiGround: '#DFBE9F',
     hemiIntensity: 0.94,
-    sunPos: [1.18, 2.75, -4.2],
+    sunPos: [1.18, 2.75, -4.4],
     sunColor: '#FFF1DE',
-    sunIntensity: 1.88,
+    sunIntensity: 1.86,
     fillColor: '#FFF7EF',
-    fillIntensity: 0.5,
+    fillIntensity: 0.48,
     deskLampIntensity: 0.12,
     cloudColor: '#FFFFFF',
     cloudEmissive: '#FFE8EE',
+    hillNear: '#9CC4AD',
+    hillFar: '#B4D3CB',
+    foliageMain: '#88BE8E',
+    foliageAccent: '#F6B8C8',
+    cottageWall: '#FAF0E4',
+    cottageRoof: '#D68A74',
+    windowGlowOpacity: 0.08,
   },
   sunset: {
     canvasBg: '#F1DDC7',
-    zenith: '#7A63A3',
+    zenith: '#7760A1',
     mid: '#F48C64',
     horizon: '#FFD686',
     hemiSky: '#FFE2BA',
     hemiGround: '#C99066',
     hemiIntensity: 0.84,
-    sunPos: [1.32, 2.08, -4.45],
+    sunPos: [1.32, 2.08, -4.6],
     sunColor: '#FFB765',
-    sunIntensity: 2.25,
+    sunIntensity: 2.22,
     fillColor: '#FFEAD2',
-    fillIntensity: 0.46,
-    deskLampIntensity: 0.45,
+    fillIntensity: 0.45,
+    deskLampIntensity: 0.48,
     cloudColor: '#FFD6B8',
     cloudEmissive: '#F78D5C',
+    hillNear: '#9C6262',
+    hillFar: '#B67574',
+    foliageMain: '#7E8F5B',
+    foliageAccent: '#C99455',
+    cottageWall: '#F2D5BE',
+    cottageRoof: '#9E544B',
+    windowGlowOpacity: 0.68,
   },
   night: {
     canvasBg: '#171B32',
-    zenith: '#090E24',
-    mid: '#162047',
+    zenith: '#080D22',
+    mid: '#152046',
     horizon: '#283668',
     hemiSky: '#8FA8E8',
     hemiGround: '#3D314A',
     hemiIntensity: 0.52,
-    sunPos: [1.12, 2.55, -4.2],
+    sunPos: [1.12, 2.55, -4.5],
     sunColor: '#9AB8F5',
     sunIntensity: 0.66,
     fillColor: '#8CA2DC',
     fillIntensity: 0.24,
-    deskLampIntensity: 1.8,
+    deskLampIntensity: 1.82,
     cloudColor: '#313E6E',
     cloudEmissive: '#141C3B',
+    hillNear: '#151E3D',
+    hillFar: '#101733',
+    foliageMain: '#1E334D',
+    foliageAccent: '#294361',
+    cottageWall: '#2B3558',
+    cottageRoof: '#1D233D',
+    windowGlowOpacity: 1.0,
   },
   rainy: {
     canvasBg: '#293447',
@@ -91,14 +119,21 @@ const SKY_PALETTES: Record<SkyVisualMode, SkyPalette> = {
     hemiSky: '#94AECB',
     hemiGround: '#4C3A38',
     hemiIntensity: 0.56,
-    sunPos: [1.05, 2.85, -4.2],
+    sunPos: [1.05, 2.85, -4.4],
     sunColor: '#BED3F0',
     sunIntensity: 0.68,
     fillColor: '#B5C8E4',
     fillIntensity: 0.28,
-    deskLampIntensity: 1.75,
+    deskLampIntensity: 1.76,
     cloudColor: '#697F9C',
     cloudEmissive: '#324259',
+    hillNear: '#33475E',
+    hillFar: '#3F5570',
+    foliageMain: '#385758',
+    foliageAccent: '#486B6B',
+    cottageWall: '#596B82',
+    cottageRoof: '#3B485C',
+    windowGlowOpacity: 0.92,
   },
 };
 
@@ -246,6 +281,32 @@ function createSoftStarDotTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+const COTTAGE_SPECS: {
+  x: number;
+  y: number;
+  z: number;
+  rotY: number;
+  scale: number;
+}[] = [
+  { x: -1.58, y: 0.34, z: -5.55, rotY: 0.22, scale: 0.92 },
+  { x: -0.24, y: 0.26, z: -6.15, rotY: -0.14, scale: 0.86 },
+  { x: 1.16, y: 0.36, z: -5.45, rotY: -0.25, scale: 0.96 },
+  { x: 2.38, y: 0.28, z: -6.05, rotY: -0.36, scale: 0.88 },
+];
+
+const TREE_CANOPY_SPECS: {
+  x: number;
+  y: number;
+  z: number;
+  scale: number;
+  hasTrunk: boolean;
+}[] = [
+  { x: -0.56, y: 0.78, z: -3.14, scale: 0.96, hasTrunk: true },
+  { x: 0.08, y: 0.32, z: -3.08, scale: 0.68, hasTrunk: false },
+  { x: 1.38, y: 0.82, z: -3.22, scale: 1.02, hasTrunk: true },
+  { x: 1.96, y: 0.96, z: -3.58, scale: 1.14, hasTrunk: true },
+];
+
 export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
   theme,
   isNightRoutine = false,
@@ -262,6 +323,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
   const deskLampRef = useRef<THREE.PointLight | null>(null);
   const lampBulbMatRef = useRef<THREE.SpriteMaterial | null>(null);
 
+  // Full 360-degree 22m sky dome shader uniforms
   const skyUniforms = useMemo(
     () => ({
       uZenith: { value: new THREE.Color(palette.zenith) },
@@ -272,52 +334,38 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
     [],
   );
 
-  // Curved exterior sky vista geometry situated strictly at Z < -2.45
-  const vistaGeometry = useMemo(() => {
-    const widthSegs = 32;
-    const heightSegs = 16;
-    const geo = new THREE.PlaneGeometry(14.5, 7.6, widthSegs, heightSegs);
-    const pos = geo.attributes.position;
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i);
-      const normX = x / 7.25;
-      const curveZ = -5.6 + normX * normX * 2.6;
-      pos.setZ(i, curveZ);
-    }
-    geo.computeVertexNormals();
-    return geo;
-  }, []);
-
   const crescentGeo = useMemo(() => createCrescentMoonGeometry(), []);
   const glowTex = useMemo(() => createRadialGlowTexture(), []);
   const starDotTex = useMemo(() => createSoftStarDotTexture(), []);
 
-  // Fluffy 3D cloud clusters (Z = -3.6 .. -4.8)
+  // Far-layer drifting 3D cloud clusters (Z = -6.8 .. -8.4)
   const cloudGroupRef = useRef<THREE.Group | null>(null);
   const cloudSeeds = useMemo(
     () => [
-      { id: 0, baseX: -1.4, y: 2.05, z: -4.15, scale: 0.88, speed: 0.075 },
-      { id: 1, baseX: 0.35, y: 1.32, z: -4.45, scale: 0.76, speed: 0.062 },
-      { id: 2, baseX: 2.15, y: 1.82, z: -3.85, scale: 0.82, speed: 0.088 },
+      { id: 0, baseX: -2.2, y: 2.35, z: -7.1, scale: 1.35, speed: 0.085 },
+      { id: 1, baseX: 0.45, y: 1.88, z: -7.8, scale: 1.18, speed: 0.068 },
+      { id: 2, baseX: 2.85, y: 2.25, z: -6.9, scale: 1.28, speed: 0.095 },
+      { id: 3, baseX: -0.85, y: 2.75, z: -8.2, scale: 1.42, speed: 0.058 },
     ],
     [],
   );
 
-  // Soft circular twinkling 3D stars for Night mode (Z = -3.5 .. -5.2)
+  // Mid-near swaying tree canopy refs (Z = -3.08 .. -3.58)
+  const treeGroupRef = useRef<THREE.Group | null>(null);
+
+  // Far-layer twinkling circular 3D stars (Z = -8.5 .. -10.5)
   const starPointsRef = useRef<THREE.Points | null>(null);
   const starData = useMemo(() => {
-    const count = 145;
+    const count = 175;
     const positions = new Float32Array(count * 3);
     const colors = new Float32Array(count * 3);
     const phases = new Float32Array(count);
 
     for (let i = 0; i < count; i++) {
-      // Bound stars behind Wall_Back (Y <= 2.42, X in [-1.5, 2.05]) so they shine exclusively through the window panes
-      const inWindowBand = i < 105;
-      const x = inWindowBand ? -0.45 + Math.random() * 2.05 : -1.45 + Math.random() * 3.45;
-      const y = inWindowBand ? 0.62 + Math.random() * 1.62 : 0.56 + Math.random() * 1.84;
-      const normX = Math.min(1, Math.abs(x) / 6.2);
-      const z = (inWindowBand ? -3.65 : -4.6) + normX * normX * 0.8 - Math.random() * 0.45;
+      const inWindowSight = i < 110;
+      const x = inWindowSight ? -2.2 + Math.random() * 5.8 : (Math.random() - 0.45) * 14.5;
+      const y = inWindowSight ? 0.85 + Math.random() * 2.9 : 0.7 + Math.random() * 5.8;
+      const z = -8.5 - Math.random() * 2.0;
       positions[i * 3] = x;
       positions[i * 3 + 1] = y;
       positions[i * 3 + 2] = z;
@@ -334,15 +382,15 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
     return { geo, phases, count };
   }, []);
 
-  // Floating 3D Sakura Petals for Morning / Sakura mode (Z = -2.35 .. -3.5)
+  // Floating 3D Sakura Petals outside window (Z = -2.35 .. -3.8)
   const petalsMeshRef = useRef<THREE.InstancedMesh | null>(null);
   const petalDummy = useMemo(() => new THREE.Object3D(), []);
   const petalSeeds = useMemo(
     () =>
-      Array.from({ length: 36 }, (_, i) => ({
-        x: -1.1 + (i / 36) * 2.9 + (Math.random() - 0.5) * 0.25,
-        y: 0.45 + Math.random() * 1.95,
-        z: -2.36 - Math.random() * 1.15,
+      Array.from({ length: 38 }, (_, i) => ({
+        x: -2.0 + (i / 38) * 5.2 + (Math.random() - 0.5) * 0.4,
+        y: 0.2 + Math.random() * 2.8,
+        z: -2.35 - Math.random() * 1.4,
         vy: 0.24 + Math.random() * 0.22,
         vx: 0.16 + Math.random() * 0.18,
         phase: Math.random() * Math.PI * 2,
@@ -352,16 +400,16 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
     [],
   );
 
-  // Animated 3D Rain Streaks outside window for Rainy mode (Z = -2.34 .. -4.1)
+  // Animated 3D Rain Streaks outside window (Z = -2.32 .. -4.3)
   const rainLinesRef = useRef<THREE.LineSegments | null>(null);
   const rainData = useMemo(() => {
-    const count = 175;
+    const count = 185;
     const positions = new Float32Array(count * 6);
     const speeds = new Float32Array(count);
     for (let i = 0; i < count; i++) {
-      const x = -1.25 + Math.random() * 3.15;
-      const y = 0.4 + Math.random() * 2.12;
-      const z = -2.35 - Math.random() * 1.55;
+      const x = -2.4 + Math.random() * 6.0;
+      const y = -0.2 + Math.random() * 3.6;
+      const z = -2.32 - Math.random() * 1.95;
       const len = 0.2 + Math.random() * 0.14;
       positions[i * 6] = x;
       positions[i * 6 + 1] = y;
@@ -369,7 +417,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
       positions[i * 6 + 3] = x - 0.045;
       positions[i * 6 + 4] = y - len;
       positions[i * 6 + 5] = z;
-      speeds[i] = 5.6 + Math.random() * 2.8;
+      speeds[i] = 5.8 + Math.random() * 2.8;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(positions, 3));
@@ -396,7 +444,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
     const elapsed = state.clock.elapsedTime;
     const lerpAlpha = 1 - Math.exp(-dt * 5.0);
 
-    // 1. Smoothly transition scene clear background & sky shader gradient
+    // 1. Smoothly transition clear background & 3D sky dome shader gradient
     targetColors.bg.set(palette.canvasBg);
     bgColRef.current.lerp(targetColors.bg, lerpAlpha);
     if (!scene.background || !(scene.background instanceof THREE.Color)) {
@@ -465,23 +513,32 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
       );
     }
 
-    // 3. Drift 3D exterior clouds
+    // 3. Drift far-layer 3D clouds
     if (cloudGroupRef.current) {
       const children = cloudGroupRef.current.children;
       for (let i = 0; i < children.length; i++) {
         const seed = cloudSeeds[i];
         if (!seed) continue;
-        const span = 8.2;
-        const wrappedX = ((((seed.baseX + elapsed * seed.speed + 4.1) % span) + span) % span) - 4.1;
+        const span = 12.0;
+        const wrappedX = ((((seed.baseX + elapsed * seed.speed + 6.0) % span) + span) % span) - 6.0;
         children[i].position.set(
           wrappedX,
-          seed.y + Math.sin(elapsed * 0.5 + seed.id) * 0.035,
+          seed.y + Math.sin(elapsed * 0.45 + seed.id) * 0.04,
           seed.z,
         );
       }
     }
 
-    // 4. Twinkle soft circular night stars
+    // 4. Sway mid-near 3D tree canopies gently in the breeze
+    if (treeGroupRef.current) {
+      const trees = treeGroupRef.current.children;
+      for (let i = 0; i < trees.length; i++) {
+        trees[i].rotation.z = Math.sin(elapsed * 1.1 + i * 1.4) * 0.025;
+        trees[i].rotation.x = Math.cos(elapsed * 0.85 + i * 0.9) * 0.014;
+      }
+    }
+
+    // 5. Twinkle far-layer circular night stars
     if (mode === 'night' && starPointsRef.current) {
       const colAttr = starData.geo.getAttribute('color') as THREE.BufferAttribute;
       for (let i = 0; i < starData.count; i++) {
@@ -491,15 +548,15 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
       colAttr.needsUpdate = true;
     }
 
-    // 5. Float 3D sakura petals outside window
+    // 6. Float 3D sakura petals outside window
     if (mode === 'morning' && petalsMeshRef.current) {
       for (let i = 0; i < petalSeeds.length; i++) {
         const p = petalSeeds[i];
         p.y -= p.vy * dt;
         p.x += (p.vx + Math.sin(elapsed * 1.4 + p.phase) * 0.14) * dt;
-        if (p.y < 0.35 || p.x > 2.05) {
-          p.y = 2.34 + Math.random() * 0.2;
-          p.x = -1.15 + Math.random() * 2.5;
+        if (p.y < -0.25 || p.x > 3.5) {
+          p.y = 2.85 + Math.random() * 0.4;
+          p.x = -2.1 + Math.random() * 3.5;
         }
         petalDummy.position.set(p.x, p.y, p.z);
         petalDummy.rotation.set(
@@ -514,7 +571,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
       petalsMeshRef.current.instanceMatrix.needsUpdate = true;
     }
 
-    // 6. Animate 3D falling rain streaks outside window
+    // 7. Animate 3D falling rain streaks outside window
     if (mode === 'rainy' && rainLinesRef.current) {
       const posAttr = rainData.geo.getAttribute('position') as THREE.BufferAttribute;
       const arr = posAttr.array as Float32Array;
@@ -528,9 +585,9 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
         arr[idx + 3] -= dx;
         arr[idx + 4] -= dy;
 
-        if (arr[idx + 4] < 0.32) {
-          const resetX = -1.15 + Math.random() * 3.05;
-          const resetY = 2.36 + Math.random() * 0.2;
+        if (arr[idx + 4] < -0.4) {
+          const resetX = -2.2 + Math.random() * 5.8;
+          const resetY = 3.1 + Math.random() * 0.6;
           const len = arr[idx + 1] - arr[idx + 4];
           arr[idx] = resetX;
           arr[idx + 1] = resetY;
@@ -542,6 +599,8 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
     }
   });
 
+  const isWarmWindows = mode === 'night' || mode === 'rainy' || mode === 'sunset';
+
   return (
     <group name="DayNightSky3D">
       {/* Serene Time-of-Day Hemisphere Room Fill */}
@@ -550,7 +609,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
         args={[palette.hemiSky, palette.hemiGround, palette.hemiIntensity]}
       />
 
-      {/* Primary Window Sun / Moon Directional Light (normalBias=0.04 eliminates hood self-shadow striping!) */}
+      {/* Primary Window Sun / Moon Directional Light */}
       <directionalLight
         ref={dirLightRef}
         position={palette.sunPos}
@@ -562,17 +621,17 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
         shadow-bias={-0.0006}
         shadow-normalBias={0.04}
         shadow-camera-near={0.5}
-        shadow-camera-far={13}
+        shadow-camera-far={14}
         shadow-camera-left={-3.3}
         shadow-camera-right={3.3}
         shadow-camera-top={3.3}
         shadow-camera-bottom={-3.3}
       />
 
-      {/* Gentle Cutaway Fill */}
+      {/* Gentle Interior Fill */}
       <directionalLight
         ref={fillLightRef}
-        position={[2.8, 2.15, 3.6]}
+        position={[1.8, 2.0, 3.2]}
         color={palette.fillColor}
         intensity={palette.fillIntensity}
       />
@@ -614,18 +673,19 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
         />
       )}
 
-      {/* ================= 3D EXTERIOR SKY VISTA (Strictly Z < -2.3) ================= */}
-      <group name="ExteriorWindowVista">
-        {/* Curved Panoramic Gradient Sky Dome */}
-        <mesh geometry={vistaGeometry} position={[0.55, 1.55, 0]} receiveShadow={false}>
+      {/* ================= 3-LAYER 3D EXTERIOR PARALLAX WORLD (Z < -2.0) ================= */}
+      <group name="ExteriorParallaxWorld">
+        {/* LAYER 1 (FAR: radius=22m Full 3D Sky Dome + Moon/Sun at Z=-7.8 + Stars Z=-8.5..-10.5) */}
+        <mesh position={[0, 0.5, 0]} receiveShadow={false}>
+          <sphereGeometry args={[22, 36, 24]} />
           <shaderMaterial
             uniforms={skyUniforms}
-            side={THREE.DoubleSide}
+            side={THREE.BackSide}
             depthWrite={true}
             vertexShader={`
-              varying vec2 vUv;
+              varying vec3 vLocalPos;
               void main() {
-                vUv = uv;
+                vLocalPos = position;
                 gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
               }
             `}
@@ -633,60 +693,28 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
               uniform vec3 uZenith;
               uniform vec3 uMid;
               uniform vec3 uHorizon;
-              varying vec2 vUv;
+              varying vec3 vLocalPos;
               void main() {
-                float h = clamp(vUv.y, 0.0, 1.0);
-                vec3 col = h < 0.48
-                  ? mix(uHorizon, uMid, smoothstep(0.05, 0.48, h))
-                  : mix(uMid, uZenith, smoothstep(0.48, 0.96, h));
+                float ny = clamp((vLocalPos.y + 1.5) / 14.0, 0.0, 1.0);
+                vec3 col = ny < 0.38
+                  ? mix(uHorizon, uMid, smoothstep(0.02, 0.38, ny))
+                  : mix(uMid, uZenith, smoothstep(0.38, 0.95, ny));
                 gl_FragColor = vec4(col, 1.0);
               }
             `}
           />
         </mesh>
 
-        {/* Soft Distant Horizon Hills Outside Window */}
-        <group position={[0.55, -0.28, -4.95]}>
-          <mesh position={[-1.4, 0.12, 0]} scale={[2.6, 0.62, 0.4]}>
-            <sphereGeometry args={[1, 24, 16]} />
-            <meshBasicMaterial
-              color={
-                mode === 'night'
-                  ? '#111834'
-                  : mode === 'rainy'
-                    ? '#354863'
-                    : mode === 'sunset'
-                      ? '#B86A6B'
-                      : '#B9D6CC'
-              }
-            />
-          </mesh>
-          <mesh position={[1.55, 0.08, -0.15]} scale={[2.9, 0.58, 0.4]}>
-            <sphereGeometry args={[1, 24, 16]} />
-            <meshBasicMaterial
-              color={
-                mode === 'night'
-                  ? '#0E142D'
-                  : mode === 'rainy'
-                    ? '#2E3F58'
-                    : mode === 'sunset'
-                      ? '#9E5968'
-                      : '#A9C8C2'
-              }
-            />
-          </mesh>
-        </group>
-
-        {/* Drifting 3D Fluffy Clouds */}
+        {/* Drifting Far-Layer Fluffy 3D Clouds (Z = -6.9 .. -8.2) */}
         <group ref={cloudGroupRef}>
           {cloudSeeds.map((c) => (
             <group
               key={c.id}
               position={[c.baseX, c.y, c.z]}
-              scale={c.scale * (mode === 'night' ? 0.78 : 1)}
+              scale={c.scale * (mode === 'night' ? 0.82 : 1)}
             >
-              <mesh position={[0, 0, 0]} scale={[1.25, 0.72, 0.65]}>
-                <sphereGeometry args={[0.32, 16, 14]} />
+              <mesh position={[0, 0, 0]} scale={[1.3, 0.72, 0.65]}>
+                <sphereGeometry args={[0.36, 16, 14]} />
                 <meshLambertMaterial
                   color={palette.cloudColor}
                   emissive={palette.cloudEmissive}
@@ -695,8 +723,8 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
                   opacity={mode === 'night' ? 0.28 : 0.9}
                 />
               </mesh>
-              <mesh position={[-0.26, -0.05, 0.04]} scale={[1.0, 0.65, 0.6]}>
-                <sphereGeometry args={[0.25, 14, 12]} />
+              <mesh position={[-0.3, -0.05, 0.04]} scale={[1.05, 0.65, 0.6]}>
+                <sphereGeometry args={[0.28, 14, 12]} />
                 <meshLambertMaterial
                   color={palette.cloudColor}
                   emissive={palette.cloudEmissive}
@@ -705,8 +733,8 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
                   opacity={mode === 'night' ? 0.25 : 0.88}
                 />
               </mesh>
-              <mesh position={[0.28, -0.05, 0.03]} scale={[1.05, 0.64, 0.58]}>
-                <sphereGeometry args={[0.24, 14, 12]} />
+              <mesh position={[0.32, -0.05, 0.03]} scale={[1.08, 0.64, 0.58]}>
+                <sphereGeometry args={[0.27, 14, 12]} />
                 <meshLambertMaterial
                   color={palette.cloudColor}
                   emissive={palette.cloudEmissive}
@@ -719,15 +747,113 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
           ))}
         </group>
 
+        {/* LAYER 2 (MID-FAR: Z = -5.3m .. -7.1m Rolling 3D Hills & Neighboring Cottage Rooftops) */}
+        <group name="MidFarTownAndHills">
+          {/* Rolling 3D Hills */}
+          <mesh position={[-1.85, -0.42, -6.35]} scale={[3.8, 0.95, 0.9]}>
+            <sphereGeometry args={[1, 28, 18]} />
+            <meshLambertMaterial color={palette.hillNear} />
+          </mesh>
+          <mesh position={[1.95, -0.38, -6.55]} scale={[4.2, 1.02, 0.95]}>
+            <sphereGeometry args={[1, 28, 18]} />
+            <meshLambertMaterial color={palette.hillFar} />
+          </mesh>
+          <mesh position={[0.35, -0.52, -5.85]} scale={[3.5, 0.82, 0.85]}>
+            <sphereGeometry args={[1, 26, 16]} />
+            <meshLambertMaterial color={palette.hillNear} />
+          </mesh>
+
+          {/* Stylized 3D Neighboring Cottage Rooftops with Chimneys & Warm Glowing Attic Windows */}
+          {COTTAGE_SPECS.map((cot, idx) => (
+            <group
+              key={`cottage-${idx}`}
+              position={[cot.x, cot.y, cot.z]}
+              rotation={[0, cot.rotY, 0]}
+              scale={cot.scale}
+            >
+              {/* Cottage Timber/Plaster Body */}
+              <mesh position={[0, 0.2, 0]}>
+                <boxGeometry args={[0.74, 0.56, 0.62]} />
+                <meshLambertMaterial color={palette.cottageWall} />
+              </mesh>
+              {/* Pitched Pyramid/Gable Roof */}
+              <mesh position={[0, 0.68, 0]} rotation={[0, Math.PI / 4, 0]}>
+                <coneGeometry args={[0.64, 0.48, 4]} />
+                <meshLambertMaterial color={palette.cottageRoof} />
+              </mesh>
+              {/* Cute Brick Chimney */}
+              <mesh position={[0.2, 0.82, -0.08]}>
+                <boxGeometry args={[0.12, 0.28, 0.12]} />
+                <meshLambertMaterial color={mode === 'night' ? '#2C263E' : '#A95C4C'} />
+              </mesh>
+              {/* Warm Glowing Amber Attic / Upper Windows Facing Mochi's Bedroom (+Z) */}
+              <mesh position={[-0.15, 0.28, 0.315]}>
+                <planeGeometry args={[0.13, 0.15]} />
+                <meshBasicMaterial
+                  color={isWarmWindows ? '#FFD685' : '#CFE6F7'}
+                />
+              </mesh>
+              <mesh position={[0.15, 0.28, 0.315]}>
+                <planeGeometry args={[0.13, 0.15]} />
+                <meshBasicMaterial
+                  color={isWarmWindows ? '#FFD685' : '#CFE6F7'}
+                />
+              </mesh>
+              {palette.windowGlowOpacity > 0.3 && (
+                <sprite position={[0, 0.28, 0.35]} scale={[0.56, 0.42, 1]}>
+                  <spriteMaterial
+                    map={glowTex}
+                    color="#FFB958"
+                    transparent
+                    opacity={palette.windowGlowOpacity * 0.55}
+                    blending={THREE.AdditiveBlending}
+                    depthWrite={false}
+                  />
+                </sprite>
+              )}
+            </group>
+          ))}
+        </group>
+
+        {/* LAYER 3 (MID-NEAR: Z = -3.08m .. -3.58m Swaying 3D Tree Canopies Framing Window) */}
+        <group ref={treeGroupRef} name="MidNearTreeCanopies">
+          {TREE_CANOPY_SPECS.map((tr, idx) => (
+            <group key={`tree-${idx}`} position={[tr.x, tr.y, tr.z]} scale={tr.scale}>
+              {tr.hasTrunk && (
+                <mesh position={[0, -0.45, 0]}>
+                  <cylinderGeometry args={[0.055, 0.08, 0.68, 10]} />
+                  <meshLambertMaterial color={mode === 'night' ? '#221C2B' : '#7C5842'} />
+                </mesh>
+              )}
+              <mesh position={[0, 0.06, 0]}>
+                <sphereGeometry args={[0.34, 16, 14]} />
+                <meshLambertMaterial color={palette.foliageMain} />
+              </mesh>
+              <mesh position={[-0.2, -0.06, 0.08]}>
+                <sphereGeometry args={[0.26, 14, 12]} />
+                <meshLambertMaterial color={palette.foliageAccent} />
+              </mesh>
+              <mesh position={[0.22, -0.04, 0.06]}>
+                <sphereGeometry args={[0.25, 14, 12]} />
+                <meshLambertMaterial color={palette.foliageMain} />
+              </mesh>
+              <mesh position={[0.04, 0.24, 0.05]}>
+                <sphereGeometry args={[0.23, 14, 12]} />
+                <meshLambertMaterial color={palette.foliageAccent} />
+              </mesh>
+            </group>
+          ))}
+        </group>
+
         {/* MORNING / SAKURA: Warm Morning Sun Glow + Floating 3D Sakura Petals */}
         {mode === 'morning' && (
           <>
-            <sprite position={[0.85, 1.85, -3.65]} scale={[1.55, 1.55, 1]}>
+            <sprite position={[0.72, 1.92, -7.6]} scale={[3.2, 3.2, 1]}>
               <spriteMaterial
                 map={glowTex}
                 color="#FFF5E6"
                 transparent
-                opacity={0.75}
+                opacity={0.78}
                 blending={THREE.AdditiveBlending}
                 depthWrite={false}
               />
@@ -744,19 +870,19 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
           </>
         )}
 
-        {/* SUNSET: Glowing 3D Setting Sun Disc Framed Through Window */}
+        {/* SUNSET: Glowing 3D Setting Sun Disc in Far Sky Layer (Z = -7.8) */}
         {mode === 'sunset' && (
-          <group position={[0.74, 1.46, -3.6]}>
+          <group position={[0.66, 1.56, -7.8]}>
             <mesh>
-              <sphereGeometry args={[0.32, 28, 28]} />
+              <sphereGeometry args={[0.58, 28, 28]} />
               <meshBasicMaterial color="#FFE8A8" />
             </mesh>
-            <sprite scale={[1.85, 1.85, 1]}>
+            <sprite scale={[3.4, 3.4, 1]}>
               <spriteMaterial
                 map={glowTex}
                 color="#FF9E54"
                 transparent
-                opacity={0.82}
+                opacity={0.85}
                 blending={THREE.AdditiveBlending}
                 depthWrite={false}
               />
@@ -764,10 +890,10 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
           </group>
         )}
 
-        {/* NIGHT / STARRY: Visible Glowing 3D Crescent Moon at [0.72, 1.62, -3.15] & Soft Circular Stars */}
+        {/* NIGHT / STARRY: Glowing 3D Crescent Moon at [0.68, 1.72, -7.8] & Circular Starfield */}
         {mode === 'night' && (
           <>
-            <group position={[0.72, 1.62, -3.15]} rotation={[0.03, -0.14, -0.22]}>
+            <group position={[0.68, 1.72, -7.8]} rotation={[0.03, -0.14, -0.22]} scale={1.95}>
               <mesh geometry={crescentGeo}>
                 <meshStandardMaterial
                   color="#FFFDF0"
@@ -776,12 +902,12 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
                   roughness={0.22}
                 />
               </mesh>
-              <sprite position={[-0.03, -0.01, -0.04]} scale={[1.18, 1.18, 1]}>
+              <sprite position={[-0.03, -0.01, -0.04]} scale={[1.22, 1.22, 1]}>
                 <spriteMaterial
                   map={glowTex}
                   color="#FFE9B0"
                   transparent
-                  opacity={0.62}
+                  opacity={0.65}
                   blending={THREE.AdditiveBlending}
                   depthWrite={false}
                 />
@@ -790,7 +916,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
 
             <points ref={starPointsRef} geometry={starData.geo}>
               <pointsMaterial
-                size={0.115}
+                size={0.22}
                 map={starDotTex}
                 vertexColors
                 transparent

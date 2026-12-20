@@ -4,11 +4,13 @@ import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HeadwearId, OutfitId, PropAccessoryId } from '../types';
 import { useHotGLTF } from './gltfHotLoader';
+import { alignFaceTextureOrientation, MochiFaceController } from './MochiFaceCanvas';
 import { findSmoothFloorPath } from './navPathfinder';
 import {
   MOCHI_3D_LOCOMOTION,
   ROOM_ANCHORS,
   ROOM_BOUNDS,
+  type Mochi3DFaceExpression,
   type MochiClipName,
   type RoomAnchorId,
 } from './roomContract';
@@ -31,6 +33,8 @@ export interface MochiScreenProjection {
   arrivedAnchorId: RoomAnchorId;
   targetAnchorId: RoomAnchorId;
   isCustomFloor: boolean;
+  isInBed: boolean;
+  isWearingHeadset: boolean;
 }
 
 export interface MochiAvatar3DProps {
@@ -39,6 +43,11 @@ export interface MochiAvatar3DProps {
   customFloorTarget: [number, number, number] | null;
   chatOpen: boolean;
   isSpeaking?: boolean;
+  speechAudioLevel?: number;
+  mood?: string;
+  faceExpressionOverride?: Mochi3DFaceExpression | null;
+  voiceCallActive?: boolean;
+  wearHeadset?: boolean;
   pokeSeq?: number;
   eatSeq?: number;
   equippedHeadwear?: HeadwearId;
@@ -95,6 +104,35 @@ function buildDestinationGoal(
   };
 }
 
+function resolveFaceExpression(
+  mood: string | undefined,
+  override: Mochi3DFaceExpression | null | undefined,
+  effectiveClip: MochiClipName,
+): Mochi3DFaceExpression {
+  if (override) return override;
+  if (effectiveClip === 'Sleep_Bed') return 'sleepy';
+  if (effectiveClip === 'Wave_Happy' || effectiveClip === 'Eat_Snack') return 'happy';
+
+  switch (mood) {
+    case 'happy':
+      return 'happy';
+    case 'shy':
+      return 'shy';
+    case 'angry':
+    case 'sassy':
+      return 'angry_puff';
+    case 'crying':
+      return 'crying';
+    case 'thinking':
+      return 'thinking';
+    case 'sleepy':
+      return 'sleepy';
+    case 'idle':
+    default:
+      return 'neutral';
+  }
+}
+
 function slerpAngleRad(current: number, target: number, maxStep: number): number {
   let diff = ((target - current + Math.PI) % (Math.PI * 2)) - Math.PI;
   if (diff < -Math.PI) diff += Math.PI * 2;
@@ -137,6 +175,14 @@ function findMatchingClip(
     clips.find((c) => c.name.toLowerCase().includes(lower));
   if (fuzzy) return fuzzy;
 
+  // If Sit_PC_Game is requested on an older GLB without Sit_PC_Game, fallback to Sit_Write so she stays seated!
+  if (desired === 'Sit_PC_Game') {
+    const sitFallback = clips.find(
+      (c) => c.name === 'Sit_Write' || c.name.toLowerCase().includes('sit_write'),
+    );
+    if (sitFallback) return sitFallback;
+  }
+
   if (desired !== 'Idle') {
     return (
       clips.find((c) => c.name === 'Idle' || c.name.toLowerCase().includes('idle')) ?? clips[0]
@@ -178,7 +224,10 @@ const ProceduralMochiStandIn: React.FC<{
     const isWalk = activeClip === 'Walk';
     const isWave = activeClip === 'Wave_Happy';
     const isEat = activeClip === 'Eat_Snack';
-    const isSit = activeClip === 'Sit_Write' || activeClip === 'Sit_Cushion';
+    const isSit =
+      activeClip === 'Sit_Write' ||
+      activeClip === 'Sit_Cushion' ||
+      activeClip === 'Sit_PC_Game';
     const isSleep = activeClip === 'Sleep_Bed';
     const isLean = activeClip === 'Lean_Window';
 
@@ -219,10 +268,10 @@ const ProceduralMochiStandIn: React.FC<{
         rightArmRef.current.rotation.x = -1.15 + Math.sin(t * 10) * 0.14;
         rightArmRef.current.rotation.z = -0.25;
         leftArmRef.current.rotation.x = -0.9;
-      } else if (activeClip === 'Sit_Write') {
+      } else if (activeClip === 'Sit_Write' || activeClip === 'Sit_PC_Game') {
         rightArmRef.current.rotation.x = -0.85;
         rightArmRef.current.rotation.z = -0.2 + Math.sin(t * 6) * 0.08;
-        leftArmRef.current.rotation.x = -0.75;
+        leftArmRef.current.rotation.x = -0.82;
       } else if (isWalk) {
         leftArmRef.current.rotation.x = -Math.sin(t * 11) * 0.35;
         rightArmRef.current.rotation.x = Math.sin(t * 11) * 0.35;
@@ -320,6 +369,11 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
   customFloorTarget,
   chatOpen,
   isSpeaking = false,
+  speechAudioLevel = 0,
+  mood = 'idle',
+  faceExpressionOverride = null,
+  voiceCallActive = false,
+  wearHeadset = false,
   pokeSeq = 0,
   eatSeq = 0,
   onPokeMochi,
@@ -340,47 +394,201 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
 
   const shadowTex = useMemo(() => createSoftShadowTexture(), []);
 
-  // Clone SkinnedMesh hierarchy safely via SkeletonUtils.clone and locate Head bone
-  const { avatarScene, headBone, animations } = useMemo(() => {
+  // 60fps 512x512 Anime Face Canvas Controller
+  const faceController = useMemo(() => new MochiFaceController(), []);
+  useEffect(() => {
+    return () => {
+      faceController.dispose();
+    };
+  }, [faceController]);
+
+  // Clone SkinnedMesh hierarchy, bind Mat_FaceOverlay, index morph targets, Headset_Prop, Head/Ear bones, & 3D teardrops
+  const {
+    avatarScene,
+    headBone,
+    earLBone,
+    earRBone,
+    morphMeshes,
+    hasEarDroopMorph,
+    headsetNodes,
+    tearDropL,
+    tearDropR,
+    animations,
+  } = useMemo(() => {
     if (!gltf) {
       return {
         avatarScene: null,
         headBone: null as THREE.Object3D | null,
+        earLBone: null as THREE.Object3D | null,
+        earRBone: null as THREE.Object3D | null,
+        morphMeshes: [] as THREE.Mesh[],
+        hasEarDroopMorph: false,
+        headsetNodes: [] as THREE.Object3D[],
+        tearDropL: null as THREE.Mesh | null,
+        tearDropR: null as THREE.Mesh | null,
         animations: [] as THREE.AnimationClip[],
       };
     }
 
     const cloned = cloneSkeleton(gltf.scene);
     let foundHead: THREE.Object3D | null = null;
+    let foundEarL: THREE.Object3D | null = null;
+    let foundEarR: THREE.Object3D | null = null;
+    const foundMorphMeshes: THREE.Mesh[] = [];
+    let foundEarDroopShapeKey = false;
+    const foundHeadsets: THREE.Object3D[] = [];
 
     cloned.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
-        m.castShadow = true;
-        m.receiveShadow = true;
+        const isFaceOverlay =
+          /FaceOverlay/i.test(m.name) ||
+          (Array.isArray(m.material)
+            ? m.material.some((mat) => /Mat_FaceOverlay/i.test(mat.name))
+            : Boolean(m.material && /Mat_FaceOverlay/i.test(m.material.name)));
+
+        if (isFaceOverlay) {
+          alignFaceTextureOrientation(m, faceController.texture);
+          m.castShadow = false;
+          m.receiveShadow = true;
+          m.renderOrder = 4;
+          m.material = new THREE.MeshStandardMaterial({
+            map: faceController.texture,
+            transparent: true,
+            depthWrite: false,
+            roughness: 1.0,
+            metalness: 0.0,
+            polygonOffset: true,
+            polygonOffsetFactor: -2,
+          });
+        } else {
+          m.castShadow = true;
+          m.receiveShadow = true;
+        }
+
         if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
           m.frustumCulled = false;
         }
+
+        if (m.morphTargetDictionary && m.morphTargetInfluences) {
+          foundMorphMeshes.push(m);
+          if ('ear_droop' in m.morphTargetDictionary) {
+            foundEarDroopShapeKey = true;
+          }
+        }
       }
+
+      if (obj.name === 'Headset_Prop' || /Headset_Prop/i.test(obj.name)) {
+        foundHeadsets.push(obj);
+      }
+
       if (!foundHead && /^head$/i.test(obj.name)) {
         foundHead = obj;
+      }
+      if (!foundEarL && /^ear_l$/i.test(obj.name)) {
+        foundEarL = obj;
+      }
+      if (!foundEarR && /^ear_r$/i.test(obj.name)) {
+        foundEarR = obj;
       }
     });
 
     if (!foundHead) {
       cloned.traverse((obj) => {
-        if (!foundHead && /head/i.test(obj.name)) {
+        if (!foundHead && /head/i.test(obj.name) && !/headset/i.test(obj.name)) {
           foundHead = obj;
         }
       });
     }
 
+    // Build 2 tiny translucent 3D teardrop spheres + fallback 3D pastel cat-ear headset parented directly to Head bone
+    let tdL: THREE.Mesh | null = null;
+    let tdR: THREE.Mesh | null = null;
+
+    if (foundHead) {
+      const headObj = foundHead as THREE.Object3D;
+      headObj.updateWorldMatrix(true, false);
+
+      // Determine front sign in Head bone local space (+Z in cloned root -> transform into Head local)
+      const probeFront = new THREE.Vector3(0, 0.7, 0.25);
+      cloned.localToWorld(probeFront);
+      headObj.worldToLocal(probeFront);
+      const frontZSign = probeFront.z >= 0 ? 1 : -1;
+
+      const tearGeo = new THREE.SphereGeometry(0.011, 10, 10);
+      tearGeo.scale(0.82, 1.35, 0.75);
+      const tearMat = new THREE.MeshStandardMaterial({
+        color: '#BCEEFF',
+        emissive: '#7FD8FF',
+        emissiveIntensity: 0.35,
+        transparent: true,
+        opacity: 0.85,
+        roughness: 0.1,
+      });
+
+      tdL = new THREE.Mesh(tearGeo, tearMat);
+      tdL.name = 'Mochi_TearDrop_L';
+      tdL.visible = false;
+      tdL.userData.frontZSign = frontZSign;
+      headObj.add(tdL);
+
+      tdR = new THREE.Mesh(tearGeo, tearMat);
+      tdR.name = 'Mochi_TearDrop_R';
+      tdR.visible = false;
+      tdR.userData.frontZSign = frontZSign;
+      headObj.add(tdR);
+
+      // Fallback sleek 3D pastel cat-ear headset if `Headset_Prop` is not embedded in `.glb` yet
+      if (foundHeadsets.length === 0) {
+        const hsGroup = new THREE.Group();
+        hsGroup.name = 'Headset_Prop_Runtime';
+        hsGroup.visible = false;
+
+        const bandMat = new THREE.MeshStandardMaterial({
+          color: '#FFF4F7',
+          roughness: 0.45,
+        });
+        const pinkMat = new THREE.MeshStandardMaterial({
+          color: '#F79BB6',
+          emissive: '#F48FB1',
+          emissiveIntensity: 0.18,
+          roughness: 0.4,
+        });
+
+        const band = new THREE.Mesh(
+          new THREE.TorusGeometry(0.182, 0.016, 12, 28, Math.PI * 0.92),
+          bandMat,
+        );
+        band.position.set(0, 0.17, 0);
+        band.rotation.set(0, 0, Math.PI * 0.04);
+        hsGroup.add(band);
+
+        const cupGeo = new THREE.CylinderGeometry(0.048, 0.048, 0.036, 18);
+        cupGeo.rotateZ(Math.PI / 2);
+        const cupL = new THREE.Mesh(cupGeo, pinkMat);
+        cupL.position.set(-0.182, 0.15, 0);
+        const cupR = new THREE.Mesh(cupGeo, pinkMat);
+        cupR.position.set(0.182, 0.15, 0);
+        hsGroup.add(cupL, cupR);
+
+        headObj.add(hsGroup);
+        foundHeadsets.push(hsGroup);
+      }
+    }
+
     return {
       avatarScene: cloned,
       headBone: foundHead,
+      earLBone: foundEarL,
+      earRBone: foundEarR,
+      morphMeshes: foundMorphMeshes,
+      hasEarDroopMorph: foundEarDroopShapeKey,
+      headsetNodes: foundHeadsets,
+      tearDropL: tdL,
+      tearDropR: tdR,
       animations: gltf.animations ?? [],
     };
-  }, [gltf]);
+  }, [gltf, faceController]);
 
   // AnimationMixer + 0.28s cross-fade controller
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
@@ -464,6 +672,8 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
     reactionClip: MochiClipName | null;
     reactionUntil: number;
     bounceImpulse: number;
+    gazeYaw: number;
+    gazePitch: number;
   }>({
     phase: 'at_dest',
     pos: new THREE.Vector3(...initialGoal.interactPos),
@@ -484,6 +694,8 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
     reactionClip: null,
     reactionUntil: 0,
     bounceImpulse: 0,
+    gazeYaw: 0,
+    gazePitch: 0,
   });
 
   const startWalkingToGoal = (nextGoal: DestinationGoal) => {
@@ -504,7 +716,6 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
     loco.phase = 'walking';
   };
 
-  // Update destination whenever DailyRoutineBrain or user tap commands a new anchor / floor spot
   useEffect(() => {
     const nextGoal = buildDestinationGoal(targetAnchorId, customFloorTarget);
     const loco = locoRef.current;
@@ -535,7 +746,6 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
       return;
     }
 
-    // Currently `at_dest`
     const distFromApproachXZ = Math.hypot(
       loco.pos.x - loco.currentGoal.approachPos[0],
       loco.pos.z - loco.currentGoal.approachPos[2],
@@ -557,7 +767,6 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
     }
   }, [targetAnchorId, customFloorTarget]);
 
-  // Trigger transient Wave_Happy reaction on poke
   const prevPokeRef = useRef(pokeSeq);
   useEffect(() => {
     if (pokeSeq !== prevPokeRef.current) {
@@ -569,7 +778,6 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
     }
   }, [pokeSeq]);
 
-  // Trigger transient Eat_Snack reaction on snack chomp
   const prevEatRef = useRef(eatSeq);
   useEffect(() => {
     if (eatSeq !== prevEatRef.current) {
@@ -581,17 +789,23 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
     }
   }, [eatSeq]);
 
-  const projScratch = useMemo(
+  const scratch = useMemo(
     () => ({
       headWorld: new THREE.Vector3(),
       mouthWorld: new THREE.Vector3(),
       ndc: new THREE.Vector3(),
+      camLocal: new THREE.Vector3(),
+      gazeEuler: new THREE.Euler(0, 0, 0, 'YXZ'),
+      gazeQuatRoot: new THREE.Quaternion(),
+      parentWorldQuat: new THREE.Quaternion(),
+      rootWorldQuat: new THREE.Quaternion(),
+      parentRelQuat: new THREE.Quaternion(),
+      parentRelInv: new THREE.Quaternion(),
     }),
     [],
   );
 
   useFrame((state, rawDelta) => {
-    // Allow up to 0.22s locoDelta so software-rendered low-FPS headless browsers walk at true 1.38 m/s wall-clock speed
     const locoDt = Math.min(rawDelta, 0.22);
     const animDt = Math.min(rawDelta, 0.08);
     const elapsed = state.clock.elapsedTime;
@@ -600,6 +814,7 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
 
     let baseClip: MochiClipName = loco.currentGoal.animation;
 
+    // 1. 4-Phase Grounded Locomotion
     if (loco.phase === 'stepping_down') {
       const dur = 0.28;
       loco.stepElapsed += locoDt;
@@ -650,7 +865,7 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
         }
       }
 
-      // Anti-stall watchdog: if walking > 3.2s total OR < 0.02m progress over 0.45s, advance cleanly to approachPos
+      // Anti-stall watchdog
       let stalled = nowPerf - loco.walkStartPerf > 3200;
       if (!stalled && nowPerf - loco.progressCheckPerf >= 450) {
         const moved = Math.hypot(
@@ -719,14 +934,16 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
         baseClip = loco.currentGoal.animation;
       }
     } else {
-      // `at_dest`
       loco.pos.set(...loco.currentGoal.interactPos);
       loco.arrivedAnchorId = loco.currentGoal.anchorId;
 
       const shouldFaceCamera =
         loco.currentGoal.isCustomFloor ||
         loco.currentGoal.anchorId === 'center' ||
-        (chatOpen && loco.currentGoal.anchorId !== 'bed') ||
+        ((chatOpen || voiceCallActive) &&
+          loco.currentGoal.anchorId !== 'bed' &&
+          loco.currentGoal.anchorId !== 'pc_desk' &&
+          loco.currentGoal.anchorId !== 'desk') ||
         (loco.reactionClip !== null &&
           nowPerf < loco.reactionUntil &&
           loco.pos.y < 0.05);
@@ -759,19 +976,124 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
       mixerRef.current.update(animDt);
     }
 
-    // 4. Apply root transform + subtle breathing & poke squash-and-stretch
+    // 4. Apply root transform
     if (rootGroupRef.current) {
       rootGroupRef.current.position.copy(loco.pos);
       rootGroupRef.current.rotation.set(0, loco.yaw, 0);
     }
 
+    // 5. Update 60fps Anime Face Canvas + Lip-Sync + 3D Morph Targets (`mouth_open`, `cheek_puff`, `ear_droop`)
+    const resolvedExpr = resolveFaceExpression(mood, faceExpressionOverride, effectiveClip);
+    const morphs = faceController.update({
+      dt: animDt,
+      elapsed,
+      expression: resolvedExpr,
+      isSpeaking,
+      speechAudioLevel,
+    });
+
+    for (let i = 0; i < morphMeshes.length; i++) {
+      const m = morphMeshes[i];
+      const dict = m.morphTargetDictionary;
+      const infl = m.morphTargetInfluences;
+      if (!dict || !infl) continue;
+
+      if (dict.mouth_open !== undefined) infl[dict.mouth_open] = morphs.mouthOpen;
+      if (dict.cheek_puff !== undefined) infl[dict.cheek_puff] = morphs.cheekPuff;
+      if (dict.ear_droop !== undefined) infl[dict.ear_droop] = morphs.earDroop;
+    }
+
+    // Soft bone-level ear droop supplement if shape key isn't baked on an older GLB
+    if (!hasEarDroopMorph && morphs.earDroop > 0.01) {
+      if (earLBone) earLBone.rotation.z += morphs.earDroop * 0.28;
+      if (earRBone) earRBone.rotation.z -= morphs.earDroop * 0.28;
+    }
+
+    // 6. Animate 3D Teardrop Spheres on `crying`
+    const show3DTears = resolvedExpr === 'crying';
+    if (tearDropL && tearDropR) {
+      tearDropL.visible = show3DTears;
+      tearDropR.visible = show3DTears;
+      if (show3DTears) {
+        const fz = (tearDropL.userData.frontZSign as number) || -1;
+        const pL = ((elapsed * 0.85) % 1 + 1) % 1;
+        const pR = ((elapsed * 0.85 + 0.45) % 1 + 1) % 1;
+        tearDropL.position.set(-0.072, 0.155 - pL * 0.085, fz * 0.182);
+        tearDropR.position.set(0.072, 0.155 - pR * 0.085, fz * 0.182);
+        const sL = Math.sin(pL * Math.PI);
+        const sR = Math.sin(pR * Math.PI);
+        tearDropL.scale.setScalar(0.55 + sL * 0.65);
+        tearDropR.scale.setScalar(0.55 + sR * 0.65);
+      }
+    }
+
+    // 7. Toggle 3D Gaming Headset (`Headset_Prop`)
+    const isAtPcDesk =
+      loco.arrivedAnchorId === 'pc_desk' && loco.phase === 'at_dest';
+    const effectiveWearHeadset = Boolean(wearHeadset || isAtPcDesk);
+    for (let i = 0; i < headsetNodes.length; i++) {
+      headsetNodes[i].visible = effectiveWearHeadset;
+    }
+
+    // 8. Eye-Contact Head Gaze Tracking Toward Camera During Voice Call / Co-Frame Chat
+    let targetGazeYaw = 0;
+    let targetGazePitch = 0;
+    if (
+      (voiceCallActive || chatOpen) &&
+      effectiveClip !== 'Sleep_Bed' &&
+      rootGroupRef.current
+    ) {
+      rootGroupRef.current.updateWorldMatrix(true, false);
+      scratch.camLocal.copy(camera.position);
+      rootGroupRef.current.worldToLocal(scratch.camLocal);
+
+      const rawYaw = Math.atan2(scratch.camLocal.x, scratch.camLocal.z);
+      const horizDist = Math.max(0.25, Math.hypot(scratch.camLocal.x, scratch.camLocal.z));
+      const headElev = loco.pos.y > 0.1 ? 0.56 : 0.72;
+      const rawPitch = -Math.atan2(scratch.camLocal.y - headElev, horizDist);
+
+      if (Math.abs(rawYaw) < 1.35) {
+        targetGazeYaw = THREE.MathUtils.clamp(rawYaw * 0.68, -0.32, 0.32);
+        targetGazePitch = THREE.MathUtils.clamp(rawPitch * 0.55, -0.16, 0.16);
+      }
+    }
+
+    const gazeAlpha = 1 - Math.exp(-animDt * 6.5);
+    loco.gazeYaw = THREE.MathUtils.lerp(loco.gazeYaw, targetGazeYaw, gazeAlpha);
+    loco.gazePitch = THREE.MathUtils.lerp(loco.gazePitch, targetGazePitch, gazeAlpha);
+
+    if (
+      headBone &&
+      headBone.parent &&
+      rootGroupRef.current &&
+      (Math.abs(loco.gazeYaw) > 0.003 || Math.abs(loco.gazePitch) > 0.003)
+    ) {
+      // Axis-agnostic conjugation from rootGroup space (+Z front, +Y up) into Head bone local space
+      scratch.gazeEuler.set(loco.gazePitch, loco.gazeYaw, 0, 'YXZ');
+      scratch.gazeQuatRoot.setFromEuler(scratch.gazeEuler);
+
+      rootGroupRef.current.getWorldQuaternion(scratch.rootWorldQuat);
+      headBone.parent.getWorldQuaternion(scratch.parentWorldQuat);
+      scratch.parentRelQuat
+        .copy(scratch.rootWorldQuat)
+        .invert()
+        .multiply(scratch.parentWorldQuat);
+      scratch.parentRelInv.copy(scratch.parentRelQuat).invert();
+
+      scratch.parentRelInv
+        .multiply(scratch.gazeQuatRoot)
+        .multiply(scratch.parentRelQuat);
+      headBone.quaternion.premultiply(scratch.parentRelInv);
+    }
+
+    // 9. Secondary body breathing & poke squash-and-stretch
     if (loco.bounceImpulse > 0.001) {
       loco.bounceImpulse = Math.max(0, loco.bounceImpulse - animDt * 2.4);
     }
 
     if (bodyBounceRef.current) {
       const breathe = Math.sin(elapsed * 2.3) * 0.007;
-      const talkPulse = isSpeaking ? Math.sin(elapsed * 13.5) * 0.012 : 0;
+      const talkPulse = isSpeaking ? Math.sin(elapsed * 13.5) * 0.01 : 0;
       const b = loco.bounceImpulse;
       const bounceSquash = b > 0 ? Math.sin(b * Math.PI * 2.5) * b * 0.075 : 0;
       bodyBounceRef.current.scale.set(
@@ -781,52 +1103,56 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
       );
     }
 
-    // 5. Update grounded contact shadow disc right on supporting surface under Mochi
+    // 10. Grounded Contact Shadow Disc
+    const isSleeping = effectiveClip === 'Sleep_Bed';
+    const isInBed = loco.arrivedAnchorId === 'bed' && loco.phase === 'at_dest';
+
     if (shadowMeshRef.current && shadowMatRef.current) {
       const surfaceY =
         loco.phase === 'walking'
           ? 0.008
           : Math.max(0.008, Math.min(loco.pos.y + 0.006, loco.stepTo.y + 0.006));
-      const isSleeping = effectiveClip === 'Sleep_Bed';
       const shadowZ = isSleeping ? loco.pos.z - 0.08 : loco.pos.z;
       shadowMeshRef.current.position.set(loco.pos.x, surfaceY, shadowZ);
 
       const baseScale = isSleeping ? 1.15 : 1.0;
       const pulse = 1 - Math.sin(elapsed * 2.3) * 0.025;
       shadowMeshRef.current.scale.set(baseScale * pulse, isSleeping ? 1.45 : baseScale * pulse, 1);
-      shadowMatRef.current.opacity = isSleeping ? 0.24 : 0.85;
+      shadowMatRef.current.opacity = isSleeping ? 0.22 : 0.85;
     }
 
-    // 6. Project Mochi's 3D head & mouth world positions + live locomotion state
+    // 11. Project Mochi's 3D Head & Mouth World Coordinates + Live Status
     if (onScreenProjectionRef.current && size.width > 0 && size.height > 0) {
       if (headBone) {
         headBone.updateWorldMatrix(true, false);
-        projScratch.headWorld.set(0, 0.37, 0);
-        headBone.localToWorld(projScratch.headWorld);
-        projScratch.headWorld.y += 0.05;
+        scratch.headWorld.set(0, 0.37, 0);
+        headBone.localToWorld(scratch.headWorld);
+        scratch.headWorld.y += 0.05;
 
-        projScratch.mouthWorld.set(0, 0.11, 0);
-        headBone.localToWorld(projScratch.mouthWorld);
+        scratch.mouthWorld.set(0, 0.11, 0);
+        headBone.localToWorld(scratch.mouthWorld);
       } else {
         const headOffset =
           effectiveClip === 'Sleep_Bed'
             ? 0.36
-            : effectiveClip === 'Sit_Write' || effectiveClip === 'Sit_Cushion'
+            : effectiveClip === 'Sit_Write' ||
+                effectiveClip === 'Sit_Cushion' ||
+                effectiveClip === 'Sit_PC_Game'
               ? 0.86
               : MOCHI_3D_LOCOMOTION.standingHeight + 0.08;
-        projScratch.headWorld.set(loco.pos.x, loco.pos.y + headOffset, loco.pos.z);
-        projScratch.mouthWorld.copy(projScratch.headWorld);
-        projScratch.mouthWorld.y -= 0.24;
+        scratch.headWorld.set(loco.pos.x, loco.pos.y + headOffset, loco.pos.z);
+        scratch.mouthWorld.copy(scratch.headWorld);
+        scratch.mouthWorld.y -= 0.24;
       }
 
-      projScratch.ndc.copy(projScratch.headWorld).project(camera);
-      const inFront = projScratch.ndc.z < 1.0;
-      const headX = (projScratch.ndc.x * 0.5 + 0.5) * size.width;
-      const headY = (-projScratch.ndc.y * 0.5 + 0.5) * size.height;
+      scratch.ndc.copy(scratch.headWorld).project(camera);
+      const inFront = scratch.ndc.z < 1.0;
+      const headX = (scratch.ndc.x * 0.5 + 0.5) * size.width;
+      const headY = (-scratch.ndc.y * 0.5 + 0.5) * size.height;
 
-      projScratch.ndc.copy(projScratch.mouthWorld).project(camera);
-      const mouthX = (projScratch.ndc.x * 0.5 + 0.5) * size.width;
-      const mouthY = (-projScratch.ndc.y * 0.5 + 0.5) * size.height;
+      scratch.ndc.copy(scratch.mouthWorld).project(camera);
+      const mouthX = (scratch.ndc.x * 0.5 + 0.5) * size.width;
+      const mouthY = (-scratch.ndc.y * 0.5 + 0.5) * size.height;
 
       const activeTargetGoal = loco.pendingGoal ?? loco.currentGoal;
 
@@ -841,6 +1167,8 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
         arrivedAnchorId: loco.arrivedAnchorId,
         targetAnchorId: activeTargetGoal.anchorId,
         isCustomFloor: activeTargetGoal.isCustomFloor,
+        isInBed,
+        isWearingHeadset: effectiveWearHeadset,
       });
     }
   });
@@ -868,7 +1196,11 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
       {/* Grounded Soft Dark-Warm Contact Shadow Disc */}
       <mesh
         ref={shadowMeshRef}
-        position={[initialGoal.interactPos[0], initialGoal.interactPos[1] + 0.008, initialGoal.interactPos[2]]}
+        position={[
+          initialGoal.interactPos[0],
+          initialGoal.interactPos[1] + 0.008,
+          initialGoal.interactPos[2],
+        ]}
         rotation={[-Math.PI / 2, 0, 0]}
         renderOrder={3}
       >
