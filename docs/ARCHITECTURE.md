@@ -96,3 +96,18 @@ $$\text{TriggerScore} = 0.40 \cdot \text{Urgency} + 0.30 \cdot \text{ContextFit}
 ### 2.6 跨界面单源同步与 AI Soul Re-Sync
 - **AI Soul Re-Sync**：修改人设后将自由文本性格编译为可执行的行为策略（Live 模式下由 DeepSeek 编译），同步下发至小屋与悬浮窗。
 - **可切换 Provider（共享同一条 Agent 管道）**：离线 Demo 模式并非写死假页面，而是作为 `LlmProvider` 的一个实现输出真实 `LlmToolCall`，完整经过 ReAct、ToolRegistry、SQLite、AffectEngine 与 TraceLogger；填入 DeepSeek API Key 后无缝切换至 `DeepSeekProvider`。
+
+---
+
+## 3. 统一多模态模型网关与 3D 具身陪伴空间扩展
+
+随着产品从早期 2.5D 舞台升级为全三维具身陪伴应用，架构新增两大核心子系统（遵循 [docs/README.md](README.md) 的 **Docs-First 文档先行规范** 持续演进）：
+
+### 3.1 统一多模态模型网关层（`gateway/`）
+- 详见专项文档：**[docs/MODEL_GATEWAY.md](MODEL_GATEWAY.md)**。
+- 独立封装 LLM 流式工具路由、7 款免费高自然度中文神经少女 TTS 声线与本地离线神经网络 ASR，配合前端 WebAudio `AnalyserNode` 输出实时语音振幅包络驱动 3D 角色口型同步。
+
+### 3.2 3D 具身生活空间与下一代 v4 VRM 二次元渲染路线
+- 详见专项架构决策与路线图文档：**[docs/3D_CHARACTER_AND_SCENE_ROADMAP.md](3D_CHARACTER_AND_SCENE_ROADMAP.md)**。
+- **已落地具身编排基线（v3.1）**：四面墙自动切墙封闭小屋、窗外四层真 3D 昼夜视差世界、掀被/盖被双态床铺、电脑电竞桌与耳机道具、无弹窗原地空间语音通话舱（`InSceneVoiceDock.tsx`）、基于 Utility AI 的自治日程大脑（`DailyRoutineBrain.ts`）以及 `perform_room_action` 自然语言具身走位交互。
+- **已拍板下一代换代方向（v4）**：由 AI 单网格泥塑角色与几何体房间全面升级为 **原生 VRM 1.0 模块化分件角色（`3.5～4.5` 头身灵动比例 + `@pixiv/three-vrm` MToon/SDF 赛璐璐渲染 + `SpringBone` 发丝耳朵物理引擎 + `.vrma` 真人少女光学动捕） + Blender Cycles 全局光烘焙二次元卧室（配合 Tripo 3D 高精家具软装与 `EffectComposer` Bloom 电影感后期）**。

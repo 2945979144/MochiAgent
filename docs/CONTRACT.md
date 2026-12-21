@@ -49,4 +49,13 @@ All return JSON strings unless noted void:
 - `minimizeToHome(): Unit`
 
 ## Kotlin → JS (`window.__mochiRawEvent(jsonString)`)
-Events: `snapshot`, `agent_status`, `agent_token`, `message_added`, `affect_updated`, `room_updated`, `timer_tick`, `trace_updated`, `memory_updated`, `journal_updated`, `proactive_fired`, `proactive_scheduled`, `sync_progress`, `overlay_updated`, `connection_test`, `toast`.
+Events: `snapshot`, `agent_status`, `agent_token`, `message_added`, `affect_updated`, `room_updated`, `timer_tick`, `trace_updated`, `memory_updated`, `journal_updated`, `proactive_fired`, `proactive_scheduled`, `sync_progress`, `overlay_updated`, `connection_test`, `toast`, `embodied_action`.
+
+## 3D Embodied Room & Avatar Contract (`web/src/scene3d/roomContract.ts`)
+- **3D Assets (`web/public/models/` → `app/src/main/assets/www/models/`, uncompressed in `build.gradle.kts`)**:
+  - Current v3.1 Baseline: `cozy_bedroom.glb`, `mochi_classic.glb`, `mochi_berry.glb`, `mochi_lavender.glb`, `mochi_face_atlas_{classic,berry,lavender}.png`.
+  - Planned v4 Upgrade (see [3D_CHARACTER_AND_SCENE_ROADMAP.md](3D_CHARACTER_AND_SCENE_ROADMAP.md)): Modular VRM 1.0 character assets (`.vrm`), motion-captured `.vrma` clips, and dual-UV Cycles Baked-GI bedroom `.glb` + Day/Sunset/Night lightmaps.
+- **Room Anchors (`RoomAnchorId`)**: `center` | `desk` | `bed` | `window` | `cushion` | `wardrobe` | `pc_desk`
+- **Conversational Embodied Tool & Event (`perform_room_action` → `embodied_action`)**:
+  - Payload: `{ type: 'embodied_action', anchorId: RoomAnchorId, wearHeadset?: boolean, expression?: Mochi3DFaceExpression, activitySubtitle?: string, thought?: string }`
+  - Drives autonomous 3D pathfinding, dual-state bed quilt (`Bed_Quilt_Folded` ↔ `Bed_Quilt_Covered`), PC gaming headset equip (`Headset_Prop`), and facial expression transitions.

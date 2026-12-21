@@ -1,8 +1,8 @@
 # Mochi 麻薯 · Cognitive Companion Agent
 
-> **On-Device & Cloud-Streaming Cognitive Companion Agent (Android Native Overlay + Kotlin Dual-Loop Agent Core + SQLite FTS4 + MemGPT Core Memory + React 2.5D Living Stage)**
+> **On-Device & Cloud-Streaming Embodied Cognitive Companion Agent (Android Native Overlay + Kotlin Dual-Loop Agent Core + Unified Model Gateway + Three.js 3D Living Space)**
 
-完整架构拓扑、MemGPT 双层记忆检索公式、PAD 情绪稳态方程与主动克制效用模型请参见：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
+技术文档中心、**Docs-First（文档先行）研发规范**、3D 角色与空间选型复盘及下一代 **v4 原生 VRM 二次元架构路线图** 请参见：[docs/README.md](docs/README.md) 与 [docs/3D_CHARACTER_AND_SCENE_ROADMAP.md](docs/3D_CHARACTER_AND_SCENE_ROADMAP.md)。
 
 ---
 
@@ -51,7 +51,13 @@ sdk.dir=D\:\\Android\\sdk
 
 ---
 
-## 文档索引
-* 系统架构与算法细节：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+## 文档索引（Docs-First 研发规范）
+
+> **研发约定**：凡涉及架构演进、技术选型、3D 角色/场景管线或跨端协议变更，**一律先更新 `docs/` 下对应技术文档对齐方案，再进入代码与资产开发**。
+
+* 技术文档中心与研发规范：[docs/README.md](docs/README.md)
+* **3D 角色与陪伴空间选型复盘 & v4 终极路线图**：[docs/3D_CHARACTER_AND_SCENE_ROADMAP.md](docs/3D_CHARACTER_AND_SCENE_ROADMAP.md)
+* 统一多模态模型网关层（LLM / TTS / ASR）：[docs/MODEL_GATEWAY.md](docs/MODEL_GATEWAY.md)
+* 系统认知架构与算法细节：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+* 原生桥接与具身空间事件契约：[docs/CONTRACT.md](docs/CONTRACT.md)
 * 演示动线参考：[docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md)
-* 原生桥接协议契约：[docs/CONTRACT.md](docs/CONTRACT.md)
