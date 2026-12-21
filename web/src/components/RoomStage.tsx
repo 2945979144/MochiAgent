@@ -152,6 +152,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   const [liveSpeechLevel, setLiveSpeechLevel] = useState(0);
   const [faceExpressionOverride, setFaceExpressionOverride] =
     useState<Mochi3DFaceExpression | null>(null);
+  const [pokeReactionBubble, setPokeReactionBubble] = useState<string | null>(null);
   const [bubbleCollapsed, setBubbleCollapsed] = useState(false);
   const [isAvatarMoving, setIsAvatarMoving] = useState(false);
   const [arrivedAnchorId, setArrivedAnchorId] = useState<RoomAnchorId>(() => routine.targetAnchorId);
@@ -176,8 +177,10 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   const heartIdRef = useRef(0);
   const snackIdRef = useRef(0);
   const lastPatRef = useRef(0);
+  const pokeStreakRef = useRef<{ count: number; lastAt: number }>({ count: 0, lastAt: 0 });
   const bubbleFadeTimerRef = useRef<number | null>(null);
   const exprOverrideTimerRef = useRef<number | null>(null);
+  const pokeBubbleTimerRef = useRef<number | null>(null);
   const longPressTimerRef = useRef<number | null>(null);
   const wardrobeOpenTimerRef = useRef<number | null>(null);
   const lastMovingRef = useRef(false);
@@ -208,6 +211,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     return () => {
       if (bubbleFadeTimerRef.current !== null) window.clearTimeout(bubbleFadeTimerRef.current);
       if (exprOverrideTimerRef.current !== null) window.clearTimeout(exprOverrideTimerRef.current);
+      if (pokeBubbleTimerRef.current !== null) window.clearTimeout(pokeBubbleTimerRef.current);
       if (longPressTimerRef.current !== null) window.clearTimeout(longPressTimerRef.current);
       if (wardrobeOpenTimerRef.current !== null) window.clearTimeout(wardrobeOpenTimerRef.current);
     };
@@ -281,6 +285,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     scheduleBubbleCollapse();
     if (latestAssistant.id !== initialMsgIdRef.current) {
       initialMsgIdRef.current = latestAssistant.id;
+      setPokeReactionBubble(null);
       setSpeakingHold(true);
       const holdTimer = window.setTimeout(() => setSpeakingHold(false), 560);
       return () => window.clearTimeout(holdTimer);
@@ -400,6 +405,20 @@ export const RoomStage: React.FC<RoomStageProps> = ({
     }, 1100);
   }, []);
 
+  const applyTemporaryFaceExpression = useCallback(
+    (expr: Mochi3DFaceExpression, durationMs: number) => {
+      setFaceExpressionOverride(expr);
+      if (exprOverrideTimerRef.current !== null) {
+        window.clearTimeout(exprOverrideTimerRef.current);
+      }
+      exprOverrideTimerRef.current = window.setTimeout(() => {
+        setFaceExpressionOverride(null);
+        exprOverrideTimerRef.current = null;
+      }, durationMs);
+    },
+    [],
+  );
+
   const handlePoke3DMochi = useCallback(
     (clientX: number, clientY: number) => {
       cozyAudio.playPat();
@@ -407,18 +426,41 @@ export const RoomStage: React.FC<RoomStageProps> = ({
       setPokeSeq((s) => s + 1);
       scheduleBubbleCollapse();
 
+      const now = Date.now();
+      if (now - pokeStreakRef.current.lastAt <= 3400) {
+        pokeStreakRef.current.count += 1;
+      } else {
+        pokeStreakRef.current.count = 1;
+      }
+      pokeStreakRef.current.lastAt = now;
+
+      const streak = pokeStreakRef.current.count;
       const rect = containerRef.current?.getBoundingClientRect();
       const localX = rect ? clientX - rect.left : mouthLocalRef.current.x;
       const localY = rect ? clientY - rect.top : mouthLocalRef.current.y - 24;
-      spawnHeartBurst(localX, localY);
 
-      const now = Date.now();
-      if (now - lastPatRef.current > 1200) {
+      if (streak >= 5) {
+        applyTemporaryFaceExpression('crying', 4800);
+        setPokeReactionBubble('呜……不要一直戳麻薯嘛，眼泪都要掉下来啦……');
+        if (pokeBubbleTimerRef.current !== null) window.clearTimeout(pokeBubbleTimerRef.current);
+        pokeBubbleTimerRef.current = window.setTimeout(() => setPokeReactionBubble(null), 4800);
+      } else if (streak >= 3) {
+        applyTemporaryFaceExpression('angry_puff', 4200);
+        setPokeReactionBubble('哼！再一直戳麻薯，脸都要鼓成小包子啦！');
+        if (pokeBubbleTimerRef.current !== null) window.clearTimeout(pokeBubbleTimerRef.current);
+        pokeBubbleTimerRef.current = window.setTimeout(() => setPokeReactionBubble(null), 4200);
+      } else {
+        setPokeReactionBubble(null);
+        applyTemporaryFaceExpression('shy', 3000);
+        spawnHeartBurst(localX, localY);
+      }
+
+      if (streak <= 2 && now - lastPatRef.current > 1200) {
         lastPatRef.current = now;
         onPatMochi();
       }
     },
-    [onPatMochi, scheduleBubbleCollapse, spawnHeartBurst],
+    [applyTemporaryFaceExpression, onPatMochi, scheduleBubbleCollapse, spawnHeartBurst],
   );
 
   const handleTapWardrobe = useCallback(() => {
@@ -446,6 +488,13 @@ export const RoomStage: React.FC<RoomStageProps> = ({
       cozyAudio.playChime('warm');
       setEatSeq((s) => s + 1);
       scheduleBubbleCollapse();
+      pokeStreakRef.current = { count: 0, lastAt: 0 };
+
+      if (food.id === 'bitter_juice') {
+        applyTemporaryFaceExpression('crying', 4500);
+      } else {
+        applyTemporaryFaceExpression('happy', 3800);
+      }
 
       const pid = ++snackIdRef.current;
       const label = food.id === 'bitter_juice' ? `+${food.hungerGain} 🥬` : `+${food.hungerGain} 🍯`;
@@ -456,7 +505,7 @@ export const RoomStage: React.FC<RoomStageProps> = ({
 
       onFeed?.(food.id);
     },
-    [onFeed, scheduleBubbleCollapse],
+    [applyTemporaryFaceExpression, onFeed, scheduleBubbleCollapse],
   );
 
   const launchClickFeed = useCallback(
@@ -548,7 +597,10 @@ export const RoomStage: React.FC<RoomStageProps> = ({
   };
 
   const greeting = getTimeGreeting();
-  const rawSpeech = streamingText.length > 0 ? streamingText : latestAssistant?.content ?? '';
+  const rawSpeech =
+    streamingText.length > 0
+      ? streamingText
+      : pokeReactionBubble ?? latestAssistant?.content ?? '';
   const shortBubbleText = voiceOpen
     ? rawSpeech.replace(/[*_`~#]/g, '').replace(/\s+/g, ' ').trim()
     : toHomeBubbleSnippet(rawSpeech);

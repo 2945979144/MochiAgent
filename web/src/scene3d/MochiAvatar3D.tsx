@@ -4,12 +4,10 @@ import * as THREE from 'three';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { HeadwearId, OutfitId, PropAccessoryId } from '../types';
 import { useHotGLTF } from './gltfHotLoader';
-import { alignFaceTextureOrientation, MochiFaceController } from './MochiFaceCanvas';
+import { MochiFaceController, type MochiFaceAtlasBinding } from './MochiFaceCanvas';
 import {
-  attachAnimeOutlineMeshes,
-  createMochiCelToonMaterial,
-  createMochiFaceMaterial,
-  updateMochiFaceSceneTint,
+  createMochiFacePlateMaterial,
+  createMochiSoftMatteMaterial,
 } from './MochiToonMaterial';
 import { findSmoothFloorPath } from './navPathfinder';
 import {
@@ -68,6 +66,12 @@ const OUTFIT_MODEL_FILES: Record<OutfitId, string> = {
   lavender_night: 'mochi_lavender.glb',
 };
 
+const OUTFIT_VARIANT_SLUGS: Record<OutfitId, 'classic' | 'berry' | 'lavender'> = {
+  classic_cream: 'classic',
+  berry_pink: 'berry',
+  lavender_night: 'lavender',
+};
+
 interface DestinationGoal {
   key: string;
   anchorId: RoomAnchorId;
@@ -121,8 +125,7 @@ function resolveFaceExpression(
 
   switch (mood) {
     case 'happy':
-      // Keep big sparkling Paimon jewel eyes open during resting happy mood; closed `^ ^` crescent laugh plays on Wave_Happy / Eat_Snack / pat bursts!
-      return 'neutral';
+      return 'happy';
     case 'shy':
       return 'shy';
     case 'angry':
@@ -197,21 +200,29 @@ function findMatchingClip(
   return clips[0];
 }
 
-function isCanonicalDirectFaceMesh(mesh: THREE.Mesh): boolean {
-  if (/FaceOverlay/i.test(mesh.name)) return false;
-  if (/^Mochi_Face($|_|\.)/i.test(mesh.name)) return true;
-  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some((mat) => Boolean(mat && /Mat_MochiFace/i.test(mat.name)));
+function isFacePlateMat(mat: THREE.Material | null | undefined): boolean {
+  if (!mat) return false;
+  const n = mat.name || '';
+  if (/FaceOverlay/i.test(n)) return false;
+  return /Mat_MochiFacePlate|Mat_MochiFace/i.test(n);
 }
 
-function isLegacyFaceOverlayMesh(mesh: THREE.Mesh): boolean {
-  if (/FaceOverlay/i.test(mesh.name)) return true;
+function isFacePlateMesh(mesh: THREE.Mesh): boolean {
+  const n = mesh.name || '';
+  if (/FaceOverlay/i.test(n)) return false;
+  if (/FacePlate|^Mochi_Face($|_|\.)/i.test(n)) return true;
   const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-  return mats.some((mat) => Boolean(mat && /Mat_FaceOverlay/i.test(mat.name)));
+  return mats.some((m) => isFacePlateMat(m));
+}
+
+function isLegacyOverlayMesh(mesh: THREE.Mesh): boolean {
+  if (/FaceOverlay/i.test(mesh.name || '')) return true;
+  const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+  return mats.some((m) => Boolean(m && /Mat_FaceOverlay/i.test(m.name || '')));
 }
 
 /**
- * Cute procedural 3D Chibi Mochi stand-in (~0.96m tall) rendered ONLY if the outfit `.glb`
+ * Cute procedural 3D Soft-Matte Chibi Mochi stand-in (~0.96m tall) rendered ONLY if the outfit `.glb`
  * has not landed on disk yet. Automatically replaced once `/models/mochi_*.glb` loads.
  */
 const ProceduralMochiStandIn: React.FC<{
@@ -307,73 +318,65 @@ const ProceduralMochiStandIn: React.FC<{
     <group ref={poseGroupRef}>
       <mesh ref={leftLegRef} position={[-0.08, 0.14, 0]} castShadow>
         <capsuleGeometry args={[0.048, 0.14, 8, 12]} />
-        <meshToonMaterial color="#FFE9D8" />
+        <meshStandardMaterial color="#FFE9D8" roughness={0.88} metalness={0} />
       </mesh>
       <mesh ref={rightLegRef} position={[0.08, 0.14, 0]} castShadow>
         <capsuleGeometry args={[0.048, 0.14, 8, 12]} />
-        <meshToonMaterial color="#FFE9D8" />
+        <meshStandardMaterial color="#FFE9D8" roughness={0.88} metalness={0} />
       </mesh>
 
       <mesh position={[0, 0.38, 0]} castShadow>
         <coneGeometry args={[0.22, 0.38, 22]} />
-        <meshToonMaterial color={dressColor} />
+        <meshStandardMaterial color={dressColor} roughness={0.88} metalness={0} />
       </mesh>
 
       <mesh ref={leftArmRef} position={[-0.19, 0.42, 0]} rotation={[0, 0, 0.28]} castShadow>
         <capsuleGeometry args={[0.04, 0.14, 8, 10]} />
-        <meshToonMaterial color={dressColor} />
+        <meshStandardMaterial color={dressColor} roughness={0.88} metalness={0} />
       </mesh>
       <mesh ref={rightArmRef} position={[0.19, 0.42, 0]} rotation={[0, 0, -0.28]} castShadow>
         <capsuleGeometry args={[0.04, 0.14, 8, 10]} />
-        <meshToonMaterial color={dressColor} />
+        <meshStandardMaterial color={dressColor} roughness={0.88} metalness={0} />
       </mesh>
 
       <group position={[0, 0.71, 0]}>
         <mesh castShadow>
           <sphereGeometry args={[0.21, 24, 22]} />
-          <meshBasicMaterial color="#FFF0E2" />
+          <meshStandardMaterial color="#FFF0E2" roughness={0.88} metalness={0} />
         </mesh>
         <mesh position={[0, 0.03, -0.02]} scale={[1.04, 1.02, 1.05]} castShadow>
           <sphereGeometry args={[0.21, 24, 20, 0, Math.PI * 2, 0, Math.PI * 0.62]} />
-          <meshToonMaterial color="#7C523E" />
+          <meshStandardMaterial color="#7C523E" roughness={0.88} metalness={0} />
         </mesh>
         <mesh position={[-0.075, -0.01, 0.19]}>
           <sphereGeometry args={[0.024, 12, 12]} />
-          <meshBasicMaterial color="#3B2318" />
+          <meshStandardMaterial color="#3B2318" roughness={0.6} metalness={0} />
         </mesh>
         <mesh position={[0.075, -0.01, 0.19]}>
           <sphereGeometry args={[0.024, 12, 12]} />
-          <meshBasicMaterial color="#3B2318" />
-        </mesh>
-        <mesh position={[-0.115, -0.045, 0.175]} scale={[1.2, 0.7, 0.5]}>
-          <sphereGeometry args={[0.025, 10, 10]} />
-          <meshBasicMaterial color="#FCA5A5" transparent opacity={0.75} />
-        </mesh>
-        <mesh position={[0.115, -0.045, 0.175]} scale={[1.2, 0.7, 0.5]}>
-          <sphereGeometry args={[0.025, 10, 10]} />
-          <meshBasicMaterial color="#FCA5A5" transparent opacity={0.75} />
+          <meshStandardMaterial color="#3B2318" roughness={0.6} metalness={0} />
         </mesh>
 
         {outfit === 'berry_pink' ? (
           <>
             <mesh position={[-0.18, 0.05, 0]} rotation={[0, 0, 0.35]} scale={[0.36, 1.1, 0.45]} castShadow>
               <sphereGeometry args={[0.16, 14, 12]} />
-              <meshToonMaterial color="#FAD0DC" />
+              <meshStandardMaterial color="#FAD0DC" roughness={0.88} metalness={0} />
             </mesh>
             <mesh position={[0.18, 0.05, 0]} rotation={[0, 0, -0.35]} scale={[0.36, 1.1, 0.45]} castShadow>
               <sphereGeometry args={[0.16, 14, 12]} />
-              <meshToonMaterial color="#FAD0DC" />
+              <meshStandardMaterial color="#FAD0DC" roughness={0.88} metalness={0} />
             </mesh>
           </>
         ) : (
           <>
             <mesh position={[-0.15, 0.19, 0]} castShadow>
               <sphereGeometry args={[0.068, 14, 14]} />
-              <meshToonMaterial color={accentColor} />
+              <meshStandardMaterial color={accentColor} roughness={0.88} metalness={0} />
             </mesh>
             <mesh position={[0.15, 0.19, 0]} castShadow>
               <sphereGeometry args={[0.068, 14, 14]} />
-              <meshToonMaterial color={accentColor} />
+              <meshStandardMaterial color={accentColor} roughness={0.88} metalness={0} />
             </mesh>
           </>
         )}
@@ -399,6 +402,7 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
   onScreenProjection,
 }) => {
   const modelFile = OUTFIT_MODEL_FILES[outfit] ?? OUTFIT_MODEL_FILES.classic_cream;
+  const variantSlug = OUTFIT_VARIANT_SLUGS[outfit] ?? 'classic';
   const { gltf } = useHotGLTF(modelFile);
   const { camera, size } = useThree();
 
@@ -407,14 +411,13 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
   const shadowMeshRef = useRef<THREE.Mesh | null>(null);
   const shadowMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
-  const faceMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
 
   const onScreenProjectionRef = useRef(onScreenProjection);
   onScreenProjectionRef.current = onScreenProjection;
 
   const shadowTex = useMemo(() => createSoftShadowTexture(), []);
 
-  // 1024x1024 Paimon-Style Jewel-Eye & Multi-Expression Face Canvas Controller
+  // 4x2 Hand-Painted Faceplate Atlas UV Switcher & 3D Morph Controller
   const faceController = useMemo(() => new MochiFaceController(), []);
   useEffect(() => {
     return () => {
@@ -422,7 +425,7 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
     };
   }, [faceController]);
 
-  // Clone SkinnedMesh hierarchy, upgrade materials to Genshin/Paimon Cel-Toon + Direct Face + Cocoa Outlines
+  // Clone SkinnedMesh hierarchy, configure matched Soft-Matte PBR (`roughness=0.88, metalness=0.0`), & bind 4x2 Faceplate Atlas
   const {
     avatarScene,
     headBone,
@@ -435,9 +438,8 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
     tearDropR,
     animations,
   } = useMemo(() => {
-    faceMatRef.current = null;
-
     if (!gltf) {
+      faceController.setAtlasBindings([]);
       return {
         avatarScene: null,
         headBone: null as THREE.Object3D | null,
@@ -459,72 +461,66 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
     const foundMorphMeshes: THREE.Mesh[] = [];
     let foundEarDroopShapeKey = false;
     const foundHeadsets: THREE.Object3D[] = [];
+    const atlasBindings: MochiFaceAtlasBinding[] = [];
 
-    // Pre-pass: check whether canonical opaque `Mochi_Face` / `Mat_MochiFace` exists on this GLB
-    let hasDirectFace = false;
-    cloned.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh && isCanonicalDirectFaceMesh(obj as THREE.Mesh)) {
-        hasDirectFace = true;
-      }
-    });
-
-    faceController.setLegacyOverlayFeather(!hasDirectFace);
-    const directOrOverlayFaceMat = createMochiFaceMaterial(
-      faceController.texture,
-      !hasDirectFace,
-    );
-    faceMatRef.current = directOrOverlayFaceMat;
-
-    const convertedToonCache = new Map<THREE.Material, THREE.Material>();
-    const convertToToonCached = (srcMat: THREE.Material): THREE.Material => {
-      if (/Mat_MochiFace/i.test(srcMat.name)) {
-        return directOrOverlayFaceMat;
-      }
-      const existing = convertedToonCache.get(srcMat);
+    const bodyMatCache = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+    const getSoftMatteBodyCached = (srcMat: THREE.Material): THREE.MeshStandardMaterial => {
+      const existing = bodyMatCache.get(srcMat);
       if (existing) return existing;
-      const toon = createMochiCelToonMaterial(srcMat);
-      convertedToonCache.set(srcMat, toon);
-      return toon;
+      const created = createMochiSoftMatteMaterial(srcMat);
+      bodyMatCache.set(srcMat, created);
+      return created;
     };
 
     cloned.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const m = obj as THREE.Mesh;
-        const isDirectFace = isCanonicalDirectFaceMesh(m);
-        const isLegacyOverlay = isLegacyFaceOverlayMesh(m);
 
-        if (isDirectFace) {
-          alignFaceTextureOrientation(m, faceController.texture);
+        if (isLegacyOverlayMesh(m)) {
+          m.visible = false;
+          return;
+        }
+
+        if (isFacePlateMesh(m)) {
+          // Mat_MochiFacePlate: Soft-Matte PBR matched 1:1 to Mat_MochiBody, castShadow=false, receiveShadow=false
           m.castShadow = false;
           m.receiveShadow = false;
+
           if (Array.isArray(m.material)) {
-            m.material = m.material.map((subMat) =>
-              /Mat_MochiFace/i.test(subMat.name)
-                ? directOrOverlayFaceMat
-                : convertToToonCached(subMat),
+            m.material = m.material.map((subMat, idx) => {
+              if (isFacePlateMat(subMat)) {
+                const { material, binding } = createMochiFacePlateMaterial(
+                  subMat,
+                  m,
+                  variantSlug,
+                  idx,
+                );
+                if (binding) atlasBindings.push(binding);
+                return material;
+              }
+              m.castShadow = true;
+              return getSoftMatteBodyCached(subMat);
+            });
+          } else if (m.material) {
+            const { material, binding } = createMochiFacePlateMaterial(
+              m.material,
+              m,
+              variantSlug,
+              -1,
             );
-          } else {
-            m.material = directOrOverlayFaceMat;
-          }
-        } else if (isLegacyOverlay) {
-          if (hasDirectFace) {
-            // Canonical direct face mesh is present; hide any legacy overlay mesh
-            m.visible = false;
-          } else {
-            alignFaceTextureOrientation(m, faceController.texture);
-            m.castShadow = false;
-            m.receiveShadow = false;
-            m.renderOrder = 4;
-            m.material = directOrOverlayFaceMat;
+            if (binding) atlasBindings.push(binding);
+            m.material = material;
           }
         } else {
-          // Genshin / Paimon character shadow rule: cast shadows onto room, zero shadow-map acne on character!
+          // Mat_MochiBody & Headset_Prop: identical Soft-Matte PBR (`roughness=0.88, metalness=0.0, receiveShadow=false`)
+          // so face-to-body boundary has 0.00% brightness step while Mochi casts full 3D shadows onto bedroom furniture!
           m.castShadow = true;
           m.receiveShadow = false;
+
           if (Array.isArray(m.material)) {
-            m.material = m.material.map((subMat) => convertToToonCached(subMat));
+            m.material = m.material.map((subMat) => getSoftMatteBodyCached(subMat));
           } else if (m.material) {
-            m.material = convertToToonCached(m.material);
+            m.material = getSoftMatteBodyCached(m.material);
           }
         }
 
@@ -563,57 +559,34 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
       });
     }
 
-    // Attach delicate BackSide warm-cocoa (#6B4232) anime ink outlines to body & hair
-    attachAnimeOutlineMeshes(cloned);
+    faceController.setAtlasBindings(atlasBindings);
 
-    // Attach 2 glistening 3D teardrop spheres + fallback 3D pastel headset to Head bone
-    let tdL: THREE.Mesh | null = null;
-    let tdR: THREE.Mesh | null = null;
+    // Hand-painted (0,1) `crying` faceplate already contains crisp glistening teardrops & watery tear-brims;
+    // keep 3D teardrop spheres disabled so no bone-local sphere overlaps her iris.
+    const tdL: THREE.Mesh | null = null;
+    const tdR: THREE.Mesh | null = null;
 
     if (foundHead) {
       const headObj = foundHead as THREE.Object3D;
       headObj.updateWorldMatrix(true, false);
-
-      const probeFront = new THREE.Vector3(0, 0.7, 0.25);
-      cloned.localToWorld(probeFront);
-      headObj.worldToLocal(probeFront);
-      const frontZSign = probeFront.z >= 0 ? 1 : -1;
-
-      const tearGeo = new THREE.SphereGeometry(0.011, 10, 10);
-      tearGeo.scale(0.82, 1.35, 0.75);
-      const tearMat = new THREE.MeshBasicMaterial({
-        color: '#B8ECFF',
-        transparent: true,
-        opacity: 0.86,
-      });
-
-      tdL = new THREE.Mesh(tearGeo, tearMat);
-      tdL.name = 'Mochi_TearDrop_L';
-      tdL.visible = false;
-      tdL.userData.frontZSign = frontZSign;
-      headObj.add(tdL);
-
-      tdR = new THREE.Mesh(tearGeo, tearMat);
-      tdR.name = 'Mochi_TearDrop_R';
-      tdR.visible = false;
-      tdR.userData.frontZSign = frontZSign;
-      headObj.add(tdR);
 
       if (foundHeadsets.length === 0) {
         const hsGroup = new THREE.Group();
         hsGroup.name = 'Headset_Prop_Runtime';
         hsGroup.visible = false;
 
-        const bandMat = createMochiCelToonMaterial(
-          new THREE.MeshStandardMaterial({ color: '#FFF4F7' }),
-        );
-        const pinkMat = createMochiCelToonMaterial(
-          new THREE.MeshStandardMaterial({
-            color: '#F79BB6',
-            emissive: new THREE.Color('#F48FB1'),
-            emissiveIntensity: 0.16,
-          }),
-        );
+        const bandMat = new THREE.MeshStandardMaterial({
+          color: '#FFF4F7',
+          roughness: 0.75,
+          metalness: 0.0,
+        });
+        const pinkMat = new THREE.MeshStandardMaterial({
+          color: '#F79BB6',
+          emissive: new THREE.Color('#F48FB1'),
+          emissiveIntensity: 0.12,
+          roughness: 0.75,
+          metalness: 0.0,
+        });
 
         const band = new THREE.Mesh(
           new THREE.TorusGeometry(0.182, 0.016, 12, 28, Math.PI * 0.92),
@@ -648,7 +621,7 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
       tearDropR: tdR,
       animations: gltf.animations ?? [],
     };
-  }, [gltf, faceController]);
+  }, [gltf, variantSlug, faceController]);
 
   // AnimationMixer + 0.28s cross-fade controller
   const mixerRef = useRef<THREE.AnimationMixer | null>(null);
@@ -1042,7 +1015,7 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
       rootGroupRef.current.rotation.set(0, loco.yaw, 0);
     }
 
-    // 5. Update 1024x1024 Paimon Jewel-Eye Face Canvas + Scene-Aware Luminous Tint + 3D Morphs
+    // 5. Update 4x2 Hand-Painted Faceplate Atlas Cell + 3D Morph Targets (`mouth_open`, `cheek_puff`, `ear_droop`)
     const resolvedExpr = resolveFaceExpression(mood, faceExpressionOverride, effectiveClip);
     const morphs = faceController.update({
       dt: animDt,
@@ -1051,7 +1024,6 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
       isSpeaking,
       speechAudioLevel,
     });
-    updateMochiFaceSceneTint(faceMatRef.current, state.scene, animDt);
 
     for (let i = 0; i < morphMeshes.length; i++) {
       const m = morphMeshes[i];
@@ -1078,8 +1050,8 @@ export const MochiAvatar3D: React.FC<MochiAvatar3DProps> = ({
         const fz = (tearDropL.userData.frontZSign as number) || -1;
         const pL = ((elapsed * 0.85) % 1 + 1) % 1;
         const pR = ((elapsed * 0.85 + 0.45) % 1 + 1) % 1;
-        tearDropL.position.set(-0.072, 0.155 - pL * 0.085, fz * 0.182);
-        tearDropR.position.set(0.072, 0.155 - pR * 0.085, fz * 0.182);
+        tearDropL.position.set(-0.068, 0.145 - pL * 0.082, fz * 0.176);
+        tearDropR.position.set(0.068, 0.145 - pR * 0.082, fz * 0.176);
         const sL = Math.sin(pL * Math.PI);
         const sR = Math.sin(pR * Math.PI);
         tearDropL.scale.setScalar(0.55 + sL * 0.65);
