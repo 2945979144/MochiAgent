@@ -8,6 +8,7 @@ import heapq
 import json
 import math
 import struct
+import subprocess
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -19,11 +20,10 @@ BASE_DIR = Path(r"d:\MochiAgent\tools\pipeline_3d")
 if str(BASE_DIR) not in sys.path:
     sys.path.insert(0, str(BASE_DIR))
 
-from build_clean_anime_mochi import (
-    add_clean_mochi_shape_keys,
-    build_clean_anime_mochi,
-    build_fitted_cat_ear_headset,
-    skin_clean_anime_mochi,
+from build_v3_authentic_mochi import (
+    add_v3_morph_targets_and_soft_normals,
+    build_v3_sleek_headset_prop,
+    prepare_and_bake_v3_authentic_mochi,
 )
 RAW_DIR = BASE_DIR / "raw"
 MODELS_OUT_DIR = Path(r"d:\MochiAgent\web\public\models")
@@ -67,7 +67,21 @@ DEFORM_BONES = [b for b in BONE_NAMES if b != "Root"]
 
 
 def clear_scene():
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    if bpy.context.active_object and bpy.context.active_object.mode != "OBJECT":
+        bpy.ops.object.mode_set(mode="OBJECT")
+    for obj in list(bpy.data.objects):
+        bpy.data.objects.remove(obj, do_unlink=True)
+    for block_col in (
+        bpy.data.meshes,
+        bpy.data.armatures,
+        bpy.data.actions,
+        bpy.data.materials,
+        bpy.data.lights,
+        bpy.data.cameras,
+        bpy.data.images,
+    ):
+        for item in list(block_col):
+            block_col.remove(item)
 
 
 def import_and_normalize_mesh(raw_glb: Path, variant: str):
@@ -807,7 +821,7 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
     orig_vert_z = [float(v.co.z) for v in mesh_obj.data.vertices]
     neck_z = lm["neck_z"]
     is_rest_butt_region = [
-        (0.220 <= orig_vert_z[idx] <= (hips_z + 0.085)) and (abs(orig_vert_x[idx]) <= 0.168)
+        ((hips_z - 0.025) <= orig_vert_z[idx] <= (hips_z + 0.090)) and (abs(orig_vert_x[idx]) <= 0.145)
         for idx in range(len(orig_vert_z))
     ]
 
@@ -1064,11 +1078,11 @@ def author_all_8_animations(arm_obj, mesh_obj, lm: dict) -> list[str]:
 
     # Identify rest-pose torso-only vs arm-only vertices so pelvis_z ignores hands!
     is_torso_pelvis = [
-        (0.230 <= orig_vert_z[idx] <= (neck_z - 0.04)) and (abs(orig_vert_x[idx]) <= 0.165)
+        ((hips_z - 0.020) <= orig_vert_z[idx] <= (neck_z - 0.050)) and (abs(orig_vert_x[idx]) <= 0.145)
         for idx in range(len(orig_vert_z))
     ]
     is_arm_hand = [
-        (0.24 <= orig_vert_z[idx] <= (neck_z + 0.02)) and (abs(orig_vert_x[idx]) > 0.170)
+        (0.24 <= orig_vert_z[idx] <= (neck_z + 0.02)) and (abs(orig_vert_x[idx]) > 0.155)
         for idx in range(len(orig_vert_z))
     ]
 
@@ -1355,28 +1369,27 @@ def verify_exported_glb_animations(glb_path: Path) -> list[str]:
     if missing or skins < 1:
         raise RuntimeError(f"GLB {glb_path} missing animations {missing} or skin ({skins})! Got: {anims}")
 
-    for req_node in ("Mochi_Face", "Mochi_Hair", "Mochi_Body", "Headset_Prop"):
-        if not any(n == req_node or n.startswith(req_node) for n in node_names):
-            raise RuntimeError(f"GLB {glb_path} missing required node '{req_node}'! Nodes: {node_names}")
+    has_mochi_mesh = any(n.startswith("Mochi_") and "Armature" not in n and "FaceOverlay" not in n for n in node_names)
+    has_headset = any(n == "Headset_Prop" or n.startswith("Headset_Prop") for n in node_names)
+    if not has_mochi_mesh or not has_headset:
+        raise RuntimeError(f"GLB {glb_path} missing Mochi_<variant> or Headset_Prop node! Nodes: {node_names}")
 
     if any("FaceOverlay" in n for n in node_names):
         raise RuntimeError(f"GLB {glb_path} still contains deprecated Mochi_FaceOverlay! Nodes: {node_names}")
 
-    for req_mat in ("Mat_MochiFace", "Mat_MochiHair", "Mat_MochiBody"):
+    for req_mat in ("Mat_MochiBody", "Mat_MochiFacePlate"):
         if req_mat not in mat_map:
             raise RuntimeError(f"GLB {glb_path} missing material '{req_mat}'! Materials: {list(mat_map.keys())}")
-
-    face_mat = mat_map["Mat_MochiFace"]
-    if face_mat.get("alphaMode") not in (None, "OPAQUE"):
-        raise RuntimeError(f"GLB {glb_path} Mat_MochiFace must be OPAQUE, got: {face_mat}")
+        if mat_map[req_mat].get("alphaMode") not in (None, "OPAQUE"):
+            raise RuntimeError(f"GLB {glb_path} {req_mat} must be OPAQUE, got: {mat_map[req_mat]}")
 
     expected_morphs = ["cheek_puff", "mouth_open", "ear_droop"]
-    if len(morph_meshes) < 2 or any(v != expected_morphs for v in morph_meshes.values()):
+    if len(morph_meshes) < 1 or any(v != expected_morphs for v in morph_meshes.values()):
         raise RuntimeError(f"GLB {glb_path} morph targets mismatch! Got: {morph_meshes}")
 
     print(
-        f"  Verified Paimon/Nendoroid GLB {glb_path.name}: {size_mb:.2f} MB | skins={skins} | "
-        f"submeshes=[Face,Hair,Body,Headset] | anims({len(anims)})={anims} | morphs={morph_meshes}",
+        f"  Verified v3 Authentic GLB {glb_path.name}: {size_mb:.2f} MB | skins={skins} | "
+        f"mats={list(mat_map.keys())} | anims({len(anims)})={anims} | morphs={morph_meshes}",
         flush=True,
     )
     return anims
@@ -1463,19 +1476,21 @@ def render_verification_contact_sheet():
     #   - Upper Back Riser (Y = +1.30, Z = +0.76): Lavender Sit_PC_Game + Headset, Berry Sit_PC_Game + Headset,
     #     Classic Lean_Window Back-3/4, Lavender Wave_Happy (ear_droop + mouth_open)!
     placements = [
-        # 1) HERO MACRO CLOSE-UPS right in front of camera (Y = -2.55)!
-        ("macro_classic", MODELS_OUT_DIR / "mochi_classic.glb", "Idle", 12, Vector((-0.94, -2.55, 0.16)), math.radians(10.0), False, {}),
-        ("macro_berry_puff", MODELS_OUT_DIR / "mochi_berry.glb", "Idle", 24, Vector((-0.44, -2.55, 0.16)), math.radians(-14.0), False, {"cheek_puff": 1.0}),
+        # 1) HERO MACRO CLOSE-UPS right in front of camera (Y = -2.55):
+        #    - Classic in default (0,0) neutral (proving 100% invisible FacePlate seam & porcelain-smooth 3D face!)
+        #    - Berry in (3,0) angry_puff + cheek_puff=1.0 (proving live 4x2 atlas shift + 3D morph target!)
+        ("macro_classic", MODELS_OUT_DIR / "mochi_classic.glb", "Idle", 12, Vector((-0.94, -2.55, 0.16)), math.radians(10.0), False, {}, (0, 0)),
+        ("macro_berry_puff", MODELS_OUT_DIR / "mochi_berry.glb", "Idle", 24, Vector((-0.44, -2.55, 0.16)), math.radians(-14.0), False, {"cheek_puff": 1.0}, (3, 0)),
 
         # 2) Mid-right Grounded Side-Profile Verification (Y = 0.05)
-        ("classic_sit_side", MODELS_OUT_DIR / "mochi_classic.glb", "Sit_Write", 18, Vector((0.24, 0.05, 0.34)), math.radians(90.0), False, {}),
-        ("berry_sleep_side", MODELS_OUT_DIR / "mochi_berry.glb", "Sleep_Bed", 18, Vector((1.34, 0.05, 0.39)), math.radians(90.0), False, {}),
+        ("classic_sit_side", MODELS_OUT_DIR / "mochi_classic.glb", "Sit_Write", 18, Vector((0.24, 0.05, 0.34)), math.radians(90.0), False, {}, (0, 0)),
+        ("berry_sleep_side", MODELS_OUT_DIR / "mochi_berry.glb", "Sleep_Bed", 18, Vector((1.34, 0.05, 0.39)), math.radians(90.0), False, {}, (1, 0)),
 
         # 3) Upper Back Studio Riser (Y = +1.28, Z = +0.76)
-        ("lav_pc_hs", MODELS_OUT_DIR / "mochi_lavender.glb", "Sit_PC_Game", 8, Vector((-1.42, 1.28, 0.76 + 0.36)), math.radians(16.0), True, {}),
-        ("lav_walk", MODELS_OUT_DIR / "mochi_lavender.glb", "Walk", 0, Vector((-0.52, 1.28, 0.76)), math.radians(20.0), False, {}),
-        ("classic_win_b34", MODELS_OUT_DIR / "mochi_classic.glb", "Lean_Window", 15, Vector((0.42, 1.28, 0.76)), math.radians(155.0), False, {}),
-        ("berry_pc_droop", MODELS_OUT_DIR / "mochi_berry.glb", "Wave_Happy", 9, Vector((1.36, 1.28, 0.76)), math.radians(-12.0), True, {"ear_droop": 1.0, "mouth_open": 1.0}),
+        ("lav_pc_hs", MODELS_OUT_DIR / "mochi_lavender.glb", "Sit_PC_Game", 8, Vector((-1.42, 1.28, 0.76 + 0.36)), math.radians(16.0), True, {}, (2, 0)),
+        ("lav_walk", MODELS_OUT_DIR / "mochi_lavender.glb", "Walk", 0, Vector((-0.52, 1.28, 0.76)), math.radians(20.0), False, {}, (0, 0)),
+        ("classic_win_b34", MODELS_OUT_DIR / "mochi_classic.glb", "Lean_Window", 15, Vector((0.42, 1.28, 0.76)), math.radians(155.0), False, {}, (0, 0)),
+        ("berry_pc_droop", MODELS_OUT_DIR / "mochi_berry.glb", "Wave_Happy", 9, Vector((1.36, 1.28, 0.76)), math.radians(-12.0), True, {"ear_droop": 1.0, "mouth_open": 1.0}, (3, 1)),
     ]
 
     # Foreground macro close-up pedestal
@@ -1503,7 +1518,7 @@ def render_verification_contact_sheet():
     add_ref_box("MattressLineY0", (1.32, -0.24, 0.390), (1.10, 0.015, 0.008), mat_ref_y0)
     add_ref_box("Pillow", (1.34 - 0.52, 0.05, 0.39 + 0.028), (0.28, 0.42, 0.056), mat_floor)
 
-    for tag, glb_path, anim_name, sample_frame, pos, yaw, wear_headset, morph_vals in placements:
+    for tag, glb_path, anim_name, sample_frame, pos, yaw, wear_headset, morph_vals, atlas_cell in placements:
         before_objs = set(scene.objects)
         bpy.ops.import_scene.gltf(filepath=str(glb_path))
         new_objs = [o for o in scene.objects if o not in before_objs]
@@ -1516,6 +1531,19 @@ def render_verification_contact_sheet():
                 for sk_name, sk_val in morph_vals.items():
                     if sk_name in o.data.shape_keys.key_blocks:
                         o.data.shape_keys.key_blocks[sk_name].value = sk_val
+            if o.type == "MESH" and atlas_cell != (0, 0):
+                col_c, row_c = atlas_cell
+                fp_slots = {
+                    si for si, ms in enumerate(o.material_slots)
+                    if ms.material and ms.material.name.startswith("Mat_MochiFacePlate")
+                }
+                if fp_slots and o.data.uv_layers.active:
+                    uv_d = o.data.uv_layers.active.data
+                    for poly in o.data.polygons:
+                        if poly.material_index in fp_slots:
+                            for li in poly.loop_indices:
+                                u0, v0 = uv_d[li].uv
+                                uv_d[li].uv = (u0 + col_c * 0.25, v0 - row_c * 0.50)
 
         roots = [o for o in new_objs if o.parent is None]
         arms = [o for o in new_objs if o.type == "ARMATURE"]
@@ -1577,13 +1605,10 @@ def render_verification_contact_sheet():
 
 
 def rig_and_export_variant(variant: str, out_glb: Path) -> dict:
-    print(f"\n=== Building, Rigging & Animating Paimon/Nendoroid Subsurf Variant: {variant} ===", flush=True)
+    print(f"\n=== Building, Baking & Rigging v3 Authentic Cloud-3D Mochi Variant: {variant} ===", flush=True)
     clear_scene()
-    tex_dir = RAW_DIR / "textures_paimon"
-    parts = build_clean_anime_mochi(variant, tex_dir)
-    lm = parts["landmarks"]
-    face_meta = parts["face_meta"]
-    body_obj = parts["body_obj"]
+    mesh_obj, face_meta, dom_smooth = prepare_and_bake_v3_authentic_mochi(variant, RAW_DIR)
+    lm = detect_chibi_landmarks(mesh_obj)
 
     print(
         f"  Landmarks [{variant}]: hips_z={lm['hips_z']:.3f}, neck_z={lm['neck_z']:.3f}, "
@@ -1592,11 +1617,11 @@ def rig_and_export_variant(variant: str, out_glb: Path) -> dict:
     )
 
     arm_obj = build_chibi_armature(variant, lm)
-    skin_clean_anime_mochi(parts, arm_obj, DEFORM_BONES)
-    add_clean_mochi_shape_keys(parts)
-    build_fitted_cat_ear_headset(parts, arm_obj, variant)
+    skin_mesh_100_percent(mesh_obj, arm_obj, lm)
+    add_v3_morph_targets_and_soft_normals(mesh_obj, face_meta, lm, dom_smooth)
+    build_v3_sleek_headset_prop(mesh_obj, arm_obj, variant, face_meta, lm)
 
-    actions = author_all_8_animations(arm_obj, body_obj, lm)
+    actions = author_all_8_animations(arm_obj, mesh_obj, lm)
     print(f"  Authored {len(actions)} NLA animations: {actions}", flush=True)
 
     bpy.ops.export_scene.gltf(
@@ -1616,23 +1641,64 @@ def rig_and_export_variant(variant: str, out_glb: Path) -> dict:
     return face_meta
 
 
-def main():
-    all_face_meta = {}
-    for variant, out_glb in VARIANTS:
-        all_face_meta[variant] = rig_and_export_variant(variant, out_glb)
-
+def _save_variant_calibration(variant: str, fm: dict):
     face_report_path = BASE_DIR / "face_overlay_calibration.json"
-    serializable = {}
-    for var, fm in all_face_meta.items():
-        serializable[var] = {
-            k: ([round(float(c), 4) for c in v] if isinstance(v, Vector) else v)
-            for k, v in fm.items()
-        }
-    face_report_path.write_text(json.dumps(serializable, indent=2), encoding="utf-8")
-    print(f"\nSaved Direct Face UV calibration report: {face_report_path}", flush=True)
+    existing = {}
+    if face_report_path.exists():
+        try:
+            existing = json.loads(face_report_path.read_text(encoding="utf-8"))
+        except Exception:
+            existing = {}
+    existing[variant] = {
+        k: ([round(float(c), 4) for c in v] if isinstance(v, Vector) else v)
+        for k, v in fm.items()
+    }
+    face_report_path.write_text(json.dumps(existing, indent=2), encoding="utf-8")
 
-    render_verification_contact_sheet()
-    print("\n=== ALL 3 PAIMON/NENDOROID SUBSURF MOCHI GLBS + VERIFICATION RENDER COMPLETE ===", flush=True)
+
+def main():
+    argv = sys.argv
+    step_arg = None
+    if "--" in argv:
+        extra = argv[argv.index("--") + 1 :]
+        if "--step" in extra:
+            idx = extra.index("--step")
+            if idx + 1 < len(extra):
+                step_arg = extra[idx + 1]
+
+    if step_arg is None:
+        # Orchestrate each Cycles bake & verification render in its own fresh Blender process
+        # to eliminate Blender 4.2 OpenImageIO multithreaded texture-cache teardown races!
+        blender_bin = bpy.app.binary_path
+        script_path = str(Path(__file__).resolve())
+        for step_name in ("classic", "berry", "lavender", "render"):
+            cmd = [
+                blender_bin,
+                "--background",
+                "--python-exit-code",
+                "1",
+                "--python",
+                script_path,
+                "--",
+                "--step",
+                step_name,
+            ]
+            res = subprocess.run(cmd)
+            if res.returncode != 0:
+                raise RuntimeError(f"Subprocess step '{step_name}' failed with code {res.returncode}")
+        print(f"\nSaved v3 Seamless FacePlate 4x2 Atlas calibration report: {BASE_DIR / 'face_overlay_calibration.json'}", flush=True)
+        print("\n=== ALL 3 v3 AUTHENTIC CLOUD-3D MOCHI GLBS + VERIFICATION RENDER COMPLETE ===", flush=True)
+        return
+
+    if step_arg == "render":
+        render_verification_contact_sheet()
+        return
+
+    var_map = dict(VARIANTS)
+    if step_arg not in var_map:
+        raise RuntimeError(f"Unknown --step '{step_arg}'")
+    fm = rig_and_export_variant(step_arg, var_map[step_arg])
+    _save_variant_calibration(step_arg, fm)
 
 
 if __name__ == "__main__":

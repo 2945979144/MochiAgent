@@ -1,269 +1,239 @@
 {
   "classic": {
     "variant": "classic",
-    "face_mode": "DIRECT_OPAQUE_MAT_MOCHIFACE_V2_1_PAIMON",
-    "skin_hex": "#FFF0E2",
-    "z_chin": 0.548,
-    "z_forehead": 0.775,
-    "u_half_width": 0.15,
-    "canvas_size": [
-      1024,
+    "face_mode": "SEAMLESS_SPLIT_MAT_MOCHIFACEPLATE_4X2_ATLAS",
+    "atlas_file": "mochi_face_atlas_classic.png",
+    "atlas_size": [
+      2048,
       1024
     ],
-    "canvas_eye_r_px": [
-      306,
-      536
-    ],
-    "canvas_eye_l_px": [
-      718,
-      536
-    ],
-    "canvas_eye_half_size_px": [
-      142,
-      152
-    ],
-    "canvas_eyebrow_y_range_px": [
-      358,
-      386
-    ],
-    "canvas_nose_px": [
+    "cell_size": [
       512,
-      668
+      512
     ],
-    "canvas_blush_px": [
-      [
-        205,
-        688
+    "grid_cols_rows": [
+      4,
+      2
+    ],
+    "uv_repeat": [
+      0.25,
+      0.5
+    ],
+    "cells": {
+      "neutral": [
+        0,
+        0
       ],
-      [
-        819,
-        688
+      "blink_sleep": [
+        1,
+        0
+      ],
+      "happy": [
+        2,
+        0
+      ],
+      "angry_puff": [
+        3,
+        0
+      ],
+      "crying": [
+        0,
+        1
+      ],
+      "shy": [
+        1,
+        1
+      ],
+      "talk_half": [
+        2,
+        1
+      ],
+      "talk_open": [
+        3,
+        1
       ]
+    },
+    "crop_box_1024": [
+      383,
+      210,
+      639,
+      466
     ],
-    "canvas_mouth_px": [
-      512,
-      768
-    ],
-    "uv_gltf_eye_r_viewer_left": [
-      0.2988,
-      0.5234
-    ],
-    "uv_gltf_eye_l_viewer_right": [
-      0.7012,
-      0.5234
-    ],
-    "uv_gltf_nose": [
-      0.5,
-      0.6523
-    ],
-    "uv_gltf_mouth": [
-      0.5,
-      0.75
-    ],
-    "uv_blender_eye_r_viewer_left": [
-      0.2988,
-      0.4766
-    ],
-    "uv_blender_eye_l_viewer_right": [
-      0.7012,
-      0.4766
-    ],
-    "uv_blender_mouth": [
-      0.5,
-      0.25
-    ],
+    "faceplate_polygons": 1694,
+    "total_polygons": 39000,
+    "skin_hex": "#FFE9D1",
     "mouth_3d": [
-      0.0,
-      -0.12,
-      0.6047
-    ],
-    "eye_r_3d": [
-      -0.0604,
-      -0.112,
-      0.6562
+      -0.0031,
+      -0.1459,
+      0.6138
     ],
     "eye_l_3d": [
-      0.0604,
-      -0.112,
-      0.6562
+      0.0708,
+      -0.1459,
+      0.6736
+    ],
+    "eye_r_3d": [
+      -0.0771,
+      -0.1459,
+      0.6736
     ]
   },
   "berry": {
     "variant": "berry",
-    "face_mode": "DIRECT_OPAQUE_MAT_MOCHIFACE_V2_1_PAIMON",
-    "skin_hex": "#FFF0E2",
-    "z_chin": 0.548,
-    "z_forehead": 0.775,
-    "u_half_width": 0.15,
-    "canvas_size": [
-      1024,
+    "face_mode": "SEAMLESS_SPLIT_MAT_MOCHIFACEPLATE_4X2_ATLAS",
+    "atlas_file": "mochi_face_atlas_berry.png",
+    "atlas_size": [
+      2048,
       1024
     ],
-    "canvas_eye_r_px": [
-      306,
-      536
-    ],
-    "canvas_eye_l_px": [
-      718,
-      536
-    ],
-    "canvas_eye_half_size_px": [
-      142,
-      152
-    ],
-    "canvas_eyebrow_y_range_px": [
-      358,
-      386
-    ],
-    "canvas_nose_px": [
+    "cell_size": [
       512,
-      668
+      512
     ],
-    "canvas_blush_px": [
-      [
-        205,
-        688
+    "grid_cols_rows": [
+      4,
+      2
+    ],
+    "uv_repeat": [
+      0.25,
+      0.5
+    ],
+    "cells": {
+      "neutral": [
+        0,
+        0
       ],
-      [
-        819,
-        688
+      "blink_sleep": [
+        1,
+        0
+      ],
+      "happy": [
+        2,
+        0
+      ],
+      "angry_puff": [
+        3,
+        0
+      ],
+      "crying": [
+        0,
+        1
+      ],
+      "shy": [
+        1,
+        1
+      ],
+      "talk_half": [
+        2,
+        1
+      ],
+      "talk_open": [
+        3,
+        1
       ]
+    },
+    "crop_box_1024": [
+      383,
+      203,
+      639,
+      459
     ],
-    "canvas_mouth_px": [
-      512,
-      768
-    ],
-    "uv_gltf_eye_r_viewer_left": [
-      0.2988,
-      0.5234
-    ],
-    "uv_gltf_eye_l_viewer_right": [
-      0.7012,
-      0.5234
-    ],
-    "uv_gltf_nose": [
-      0.5,
-      0.6523
-    ],
-    "uv_gltf_mouth": [
-      0.5,
-      0.75
-    ],
-    "uv_blender_eye_r_viewer_left": [
-      0.2988,
-      0.4766
-    ],
-    "uv_blender_eye_l_viewer_right": [
-      0.7012,
-      0.4766
-    ],
-    "uv_blender_mouth": [
-      0.5,
-      0.25
-    ],
+    "faceplate_polygons": 1837,
+    "total_polygons": 39000,
+    "skin_hex": "#FFE9D1",
     "mouth_3d": [
       0.0,
-      -0.12,
-      0.6047
-    ],
-    "eye_r_3d": [
-      -0.0604,
-      -0.112,
-      0.6562
+      -0.1497,
+      0.6203
     ],
     "eye_l_3d": [
-      0.0604,
-      -0.112,
-      0.6562
+      0.0707,
+      -0.1497,
+      0.681
+    ],
+    "eye_r_3d": [
+      -0.0706,
+      -0.1497,
+      0.681
     ]
   },
   "lavender": {
     "variant": "lavender",
-    "face_mode": "DIRECT_OPAQUE_MAT_MOCHIFACE_V2_1_PAIMON",
-    "skin_hex": "#FFF0E2",
-    "z_chin": 0.548,
-    "z_forehead": 0.775,
-    "u_half_width": 0.15,
-    "canvas_size": [
-      1024,
+    "face_mode": "SEAMLESS_SPLIT_MAT_MOCHIFACEPLATE_4X2_ATLAS",
+    "atlas_file": "mochi_face_atlas_lavender.png",
+    "atlas_size": [
+      2048,
       1024
     ],
-    "canvas_eye_r_px": [
-      306,
-      536
-    ],
-    "canvas_eye_l_px": [
-      718,
-      536
-    ],
-    "canvas_eye_half_size_px": [
-      142,
-      152
-    ],
-    "canvas_eyebrow_y_range_px": [
-      358,
-      386
-    ],
-    "canvas_nose_px": [
+    "cell_size": [
       512,
-      668
+      512
     ],
-    "canvas_blush_px": [
-      [
-        205,
-        688
+    "grid_cols_rows": [
+      4,
+      2
+    ],
+    "uv_repeat": [
+      0.25,
+      0.5
+    ],
+    "cells": {
+      "neutral": [
+        0,
+        0
       ],
-      [
-        819,
-        688
+      "blink_sleep": [
+        1,
+        0
+      ],
+      "happy": [
+        2,
+        0
+      ],
+      "angry_puff": [
+        3,
+        0
+      ],
+      "crying": [
+        0,
+        1
+      ],
+      "shy": [
+        1,
+        1
+      ],
+      "talk_half": [
+        2,
+        1
+      ],
+      "talk_open": [
+        3,
+        1
       ]
+    },
+    "crop_box_1024": [
+      383,
+      225,
+      639,
+      481
     ],
-    "canvas_mouth_px": [
-      512,
-      768
-    ],
-    "uv_gltf_eye_r_viewer_left": [
-      0.2988,
-      0.5234
-    ],
-    "uv_gltf_eye_l_viewer_right": [
-      0.7012,
-      0.5234
-    ],
-    "uv_gltf_nose": [
-      0.5,
-      0.6523
-    ],
-    "uv_gltf_mouth": [
-      0.5,
-      0.75
-    ],
-    "uv_blender_eye_r_viewer_left": [
-      0.2988,
-      0.4766
-    ],
-    "uv_blender_eye_l_viewer_right": [
-      0.7012,
-      0.4766
-    ],
-    "uv_blender_mouth": [
-      0.5,
-      0.25
-    ],
+    "faceplate_polygons": 1399,
+    "total_polygons": 39000,
+    "skin_hex": "#FFE9D1",
     "mouth_3d": [
-      0.0,
-      -0.12,
-      0.6047
-    ],
-    "eye_r_3d": [
-      -0.0604,
-      -0.112,
-      0.6562
+      -0.0009,
+      -0.1461,
+      0.5981
     ],
     "eye_l_3d": [
-      0.0604,
-      -0.112,
-      0.6562
+      0.0732,
+      -0.1461,
+      0.661
+    ],
+    "eye_r_3d": [
+      -0.0749,
+      -0.1461,
+      0.661
     ]
   }
 }
