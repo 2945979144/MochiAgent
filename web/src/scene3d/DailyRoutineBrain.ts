@@ -27,6 +27,9 @@ export interface DailyRoutineInput {
   chatOpen: boolean;
   feedTrayOpen?: boolean;
   voiceCallActive?: boolean;
+  voiceActivatedAtMs?: number;
+  lastAwakeAnchorId?: RoomAnchorId;
+  awakeHoldUntilMs?: number;
   manualCommand: ManualSpatialCommand | null;
   previewDecimalHour?: number | null;
 }
@@ -48,8 +51,9 @@ export interface AgentSpatialCommandOptions {
   thought?: string;
 }
 
-const MANUAL_HOLD_MS = 65_000;
-const AGENT_HOLD_MS = 120_000;
+const MANUAL_HOLD_MS = 75_000;
+const AGENT_HOLD_MS = 210_000;
+const NIGHT_AWAKE_GRACE_MS = 180_000;
 
 export function getDecimalHour(nowMs: number): number {
   const d = new Date(nowMs);
@@ -123,6 +127,9 @@ export function evaluateDailyRoutine(input: DailyRoutineInput): DailyRoutineStat
     chatOpen,
     feedTrayOpen = false,
     voiceCallActive = false,
+    voiceActivatedAtMs = 0,
+    lastAwakeAnchorId = 'center',
+    awakeHoldUntilMs = 0,
     manualCommand,
     previewDecimalHour,
   } = input;
@@ -141,29 +148,64 @@ export function evaluateDailyRoutine(input: DailyRoutineInput): DailyRoutineStat
     manualCommand.sourceTag === 'agent' &&
     manualCommand.expiresAt > nowMs;
 
-  // 1. Fresh conversational Agent command (e.g. "去打游戏吧" / "去睡觉吧") takes immediate effect
+  // 1. Fresh conversational Agent command (e.g. "去打游戏吧" / "去睡觉吧") takes immediate effect.
+  //    During an active voice call, ignore stale pre-call `'bed'` commands so she only goes to bed
+  //    if the user explicitly asked her to sleep during the call!
   if (hasActiveAgentCommand && manualCommand.kind === 'anchor') {
-    const spec = ROOM_ANCHORS[manualCommand.anchorId] ?? ROOM_ANCHORS.center;
-    const wearHeadset = manualCommand.wearHeadset ?? Boolean(spec.wearHeadset);
-    return {
-      targetAnchorId: manualCommand.anchorId,
-      customFloorTarget: null,
-      statusSubtitle:
-        manualCommand.activitySubtitle ||
-        getManualSubtitle(manualCommand.anchorId, isNightHours, isEveningHours, theme),
-      ambientThought:
-        manualCommand.thought ??
-        getAnchorAmbientThought(manualCommand.anchorId, theme, isNightHours),
-      source: 'agent',
-      isNightHours,
-      wearHeadset,
-    };
+    const isStalePreVoiceBedCmd =
+      voiceCallActive &&
+      manualCommand.anchorId === 'bed' &&
+      manualCommand.issuedAt < voiceActivatedAtMs;
+
+    if (!isStalePreVoiceBedCmd) {
+      const spec = ROOM_ANCHORS[manualCommand.anchorId] ?? ROOM_ANCHORS.center;
+      const wearHeadset = manualCommand.wearHeadset ?? Boolean(spec.wearHeadset);
+      return {
+        targetAnchorId: manualCommand.anchorId,
+        customFloorTarget: null,
+        statusSubtitle:
+          manualCommand.activitySubtitle ||
+          getManualSubtitle(manualCommand.anchorId, isNightHours, isEveningHours, theme),
+        ambientThought:
+          manualCommand.thought ??
+          getAnchorAmbientThought(manualCommand.anchorId, theme, isNightHours),
+        source: 'agent',
+        isNightHours,
+        wearHeadset,
+      };
+    }
   }
 
-  // 2. Live In-Scene Voice Call: face-to-face eye-level companion framing
+  // 2. Live In-Scene Voice Call: NEVER let late-night utility AI hijack Mochi back to `'bed'`.
+  //    Keep her awake at an active non-bed manual spot or face-to-face at `'center'`!
   if (voiceCallActive) {
+    if (
+      manualCommand &&
+      manualCommand.expiresAt > nowMs &&
+      manualCommand.kind === 'anchor' &&
+      manualCommand.anchorId !== 'bed'
+    ) {
+      const spec = ROOM_ANCHORS[manualCommand.anchorId] ?? ROOM_ANCHORS.center;
+      return {
+        targetAnchorId: manualCommand.anchorId,
+        customFloorTarget: null,
+        statusSubtitle:
+          manualCommand.activitySubtitle ||
+          getManualSubtitle(manualCommand.anchorId, isNightHours, isEveningHours, theme),
+        ambientThought: null,
+        source: 'voice',
+        isNightHours,
+        wearHeadset: manualCommand.wearHeadset ?? Boolean(spec.wearHeadset),
+      };
+    }
+
+    const awakeVoiceSpot: RoomAnchorId =
+      lastAwakeAnchorId !== 'bed' && lastAwakeAnchorId !== 'wardrobe'
+        ? 'center'
+        : 'center';
+
     return {
-      targetAnchorId: 'center',
+      targetAnchorId: awakeVoiceSpot,
       customFloorTarget: null,
       statusSubtitle: '正面对面和你实时语音通话中',
       ambientThought: null,
@@ -287,8 +329,23 @@ export function evaluateDailyRoutine(input: DailyRoutineInput): DailyRoutineStat
   // 6. Autonomous Micro-Routine Utility AI (~38s lively rotation across bedroom life spots)
   const microSlot = Math.floor(nowMs / 38_000);
 
-  // Late Night (23:30–07:00): tucked under cozy bed quilt sleeping
+  // Late Night (23:30–07:00): tucked under cozy bed quilt sleeping — UNLESS she was recently
+  // chatting / on a voice call with the user (`awakeHoldUntilMs > nowMs`), in which case keep her
+  // warmly at her last awake spot (`center`, etc.) instead of wandering off to `desk`/`pc_desk`!
   if (decimalHour >= 23.5 || decimalHour < 7.0) {
+    if (nowMs < awakeHoldUntilMs) {
+      const awakeSpot: RoomAnchorId =
+        lastAwakeAnchorId !== 'bed' ? lastAwakeAnchorId : 'center';
+      return {
+        targetAnchorId: awakeSpot,
+        customFloorTarget: null,
+        statusSubtitle: getManualSubtitle(awakeSpot, true, false, theme),
+        ambientThought: getAnchorAmbientThought(awakeSpot, theme, true),
+        source: 'schedule',
+        isNightHours: true,
+        wearHeadset: Boolean(ROOM_ANCHORS[awakeSpot]?.wearHeadset),
+      };
+    }
     return {
       targetAnchorId: 'bed',
       customFloorTarget: null,
@@ -445,6 +502,9 @@ export function useDailyRoutineBrain({
 }: UseDailyRoutineOptions) {
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
   const [manualCommand, setManualCommand] = useState<ManualSpatialCommand | null>(null);
+  const [voiceActivatedAtMs, setVoiceActivatedAtMs] = useState<number>(0);
+  const [lastAwakeAnchorId, setLastAwakeAnchorId] = useState<RoomAnchorId>('center');
+  const [awakeHoldUntilMs, setAwakeHoldUntilMs] = useState<number>(0);
 
   useEffect(() => {
     const id = window.setInterval(() => {
@@ -453,9 +513,27 @@ export function useDailyRoutineBrain({
     return () => window.clearInterval(id);
   }, []);
 
+  useEffect(() => {
+    if (voiceCallActive) {
+      const now = Date.now();
+      setVoiceActivatedAtMs(now);
+      setAwakeHoldUntilMs(now + NIGHT_AWAKE_GRACE_MS);
+    }
+  }, [voiceCallActive]);
+
+  useEffect(() => {
+    if (chatOpen || feedTrayOpen || voiceCallActive) {
+      setAwakeHoldUntilMs(Date.now() + NIGHT_AWAKE_GRACE_MS);
+    }
+  }, [chatOpen, feedTrayOpen, voiceCallActive]);
+
   const commandAnchor = useCallback((anchorId: RoomAnchorId, holdMs = MANUAL_HOLD_MS) => {
     const now = Date.now();
     setNowMs(now);
+    if (anchorId !== 'bed') {
+      setLastAwakeAnchorId(anchorId);
+      setAwakeHoldUntilMs(Math.max(now + holdMs, now + NIGHT_AWAKE_GRACE_MS));
+    }
     setManualCommand({
       kind: 'anchor',
       anchorId,
@@ -468,8 +546,13 @@ export function useDailyRoutineBrain({
   const commandFromAgent = useCallback(
     (anchorId: RoomAnchorId, opts?: AgentSpatialCommandOptions) => {
       const now = Date.now();
-      const holdMs = opts?.holdMs ?? AGENT_HOLD_MS;
+      const minHold = anchorId !== 'bed' ? NIGHT_AWAKE_GRACE_MS : 120_000;
+      const holdMs = Math.max(opts?.holdMs ?? AGENT_HOLD_MS, minHold);
       setNowMs(now);
+      if (anchorId !== 'bed') {
+        setLastAwakeAnchorId(anchorId);
+        setAwakeHoldUntilMs(now + holdMs);
+      }
       setManualCommand({
         kind: 'anchor',
         anchorId,
@@ -509,6 +592,9 @@ export function useDailyRoutineBrain({
         chatOpen,
         feedTrayOpen,
         voiceCallActive,
+        voiceActivatedAtMs,
+        lastAwakeAnchorId,
+        awakeHoldUntilMs,
         manualCommand,
         previewDecimalHour,
       }),
@@ -519,6 +605,9 @@ export function useDailyRoutineBrain({
       chatOpen,
       feedTrayOpen,
       voiceCallActive,
+      voiceActivatedAtMs,
+      lastAwakeAnchorId,
+      awakeHoldUntilMs,
       manualCommand,
       previewDecimalHour,
     ],

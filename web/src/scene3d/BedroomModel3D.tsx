@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import * as THREE from 'three';
+import type { SkyVisualMode } from './DayNightSky3D';
 import { useHotGLTF } from './gltfHotLoader';
 import { clampToWalkableFloor } from './navPathfinder';
 import {
@@ -13,8 +14,10 @@ import {
 export interface BedroomModel3DProps {
   placedGifts: string[];
   activeAnchorId: RoomAnchorId;
+  skyMode?: SkyVisualMode;
   isMochiInBed?: boolean;
   isMochiGaming?: boolean;
+  onGiActiveChange?: (active: boolean) => void;
   onSelectAnchor: (anchorId: RoomAnchorId) => void;
   onSelectFloorPoint: (point: [number, number, number]) => void;
   onTapWardrobe?: () => void;
@@ -27,6 +30,161 @@ interface GroundRipple {
   y: number;
   z: number;
   bornAt: number;
+}
+
+type GiSlotKey = 'morning' | 'sunset' | 'night';
+
+const GI_LIGHTMAP_FILES: Record<GiSlotKey, string> = {
+  morning: 'lightmaps/room_gi_morning.png',
+  sunset: 'lightmaps/room_gi_sunset.png',
+  night: 'lightmaps/room_gi_night.png',
+};
+
+const GI_INTENSITY_BY_SKY: Record<SkyVisualMode, number> = {
+  morning: 1.28,
+  sunset: 1.34,
+  night: 0.44,
+  rainy: 0.62,
+};
+
+const GI_TINT_BY_SKY: Record<SkyVisualMode, string> = {
+  morning: '#FFFFFF',
+  sunset: '#FFFFFF',
+  night: '#C6D0F0',
+  rainy: '#DCE4F2',
+};
+
+const PNG_MAGIC_BE = 0x89504e47; // '\x89PNG'
+
+const cachedGiTextures = new Map<GiSlotKey, THREE.Texture>();
+const attemptedGiSlots = new Set<GiSlotKey>();
+const inflightGiLoads = new Map<GiSlotKey, Promise<THREE.Texture | null>>();
+
+function candidateLightmapUrls(relPath: string): string[] {
+  const clean = relPath.replace(/^\.?\/?(models\/)?/, '');
+  return [`./models/${clean}`, `/models/${clean}`];
+}
+
+async function decodePngBufferToTexture(buffer: ArrayBuffer): Promise<THREE.Texture | null> {
+  const blob = new Blob([buffer], { type: 'image/png' });
+
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const bitmap = await createImageBitmap(blob, { imageOrientation: 'none' });
+      const tex = new THREE.Texture(bitmap);
+      configureGiLightmapTexture(tex);
+      return tex;
+    } catch {
+      // Fall through to HTMLImageElement decode fallback
+    }
+  }
+
+  return await new Promise<THREE.Texture | null>((resolve) => {
+    const objUrl = URL.createObjectURL(blob);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(objUrl);
+      const tex = new THREE.Texture(img);
+      configureGiLightmapTexture(tex);
+      resolve(tex);
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(objUrl);
+      resolve(null);
+    };
+    img.src = objUrl;
+  });
+}
+
+function configureGiLightmapTexture(tex: THREE.Texture): void {
+  tex.flipY = false;
+  tex.channel = 1; // Bind to Three.js r170 `uv1` (`TEXCOORD_1`)
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.ClampToEdgeWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = true;
+  tex.needsUpdate = true;
+}
+
+async function loadGiLightmapSlot(slot: GiSlotKey): Promise<THREE.Texture | null> {
+  const existing = cachedGiTextures.get(slot);
+  if (existing) return existing;
+  if (attemptedGiSlots.has(slot) && !inflightGiLoads.has(slot)) {
+    return null;
+  }
+
+  const inflight = inflightGiLoads.get(slot);
+  if (inflight) return inflight;
+
+  attemptedGiSlots.add(slot);
+
+  const task = (async () => {
+    const urls = candidateLightmapUrls(GI_LIGHTMAP_FILES[slot]);
+    for (const url of urls) {
+      try {
+        const res = await fetch(url, {
+          cache: 'default',
+        });
+        if (!res.ok) continue;
+
+        const buffer = await res.arrayBuffer();
+        if (buffer.byteLength < 32) continue;
+
+        // Validate PNG binary header so Vite SPA HTML fallbacks never log console errors
+        const sig = new DataView(buffer).getUint32(0, false);
+        if (sig !== PNG_MAGIC_BE) continue;
+
+        const decoded = await decodePngBufferToTexture(buffer);
+        if (decoded) {
+          decoded.name = `CyclesGI_${slot}`;
+          cachedGiTextures.set(slot, decoded);
+          return decoded;
+        }
+      } catch {
+        // Quietly continue if lightmap is unavailable
+      }
+    }
+    return null;
+  })();
+
+  inflightGiLoads.set(slot, task);
+  try {
+    return await task;
+  } finally {
+    inflightGiLoads.delete(slot);
+  }
+}
+
+function useHotGiLightmaps(): Record<GiSlotKey, THREE.Texture | null> {
+  const [, setVersion] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const allSlots: GiSlotKey[] = ['morning', 'sunset', 'night'];
+    const missing = allSlots.filter(
+      (s) => !cachedGiTextures.has(s) && !attemptedGiSlots.has(s),
+    );
+    if (missing.length === 0) return;
+
+    void Promise.all(missing.map((s) => loadGiLightmapSlot(s))).then((loaded) => {
+      if (cancelled) return;
+      if (loaded.some((tex) => tex !== null)) {
+        setVersion((v) => v + 1);
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  return {
+    morning: cachedGiTextures.get('morning') ?? null,
+    sunset: cachedGiTextures.get('sunset') ?? null,
+    night: cachedGiTextures.get('night') ?? null,
+  };
 }
 
 const GIFT_NODE_MAP: Record<string, string> = {
@@ -84,6 +242,23 @@ function isTransparentGlassMesh(obj: THREE.Mesh): boolean {
   if (/glass|pane|beam|halo|glow/i.test(obj.name)) return true;
   const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
   return mats.some((m) => Boolean(m && m.transparent && m.opacity < 0.82));
+}
+
+function isDynamicToggleRoomProp(obj: THREE.Object3D): boolean {
+  let cur: THREE.Object3D | null = obj;
+  while (cur) {
+    const n = cur.name || '';
+    if (
+      /^Bed_Quilt/i.test(n) ||
+      /^PC_Headset_OnStand/i.test(n) ||
+      /^PC_Monitor_Screen/i.test(n) ||
+      /^Gift_/i.test(n)
+    ) {
+      return true;
+    }
+    cur = cur.parent;
+  }
+  return false;
 }
 
 const GroundRippleEffect: React.FC<{
@@ -230,7 +405,7 @@ const ProceduralGiftProp3D: React.FC<{
           </mesh>
           <mesh position={[0, 0.15, -0.1]} rotation={[-0.35, 0, 0]}>
             <boxGeometry args={[0.42, 0.03, 0.36]} />
-            <meshStandardMaterial color="#7CC6B8" emissive="#4FA898" emissiveIntensity={0.35} />
+            <meshStandardMaterial color="#7CC6B8" emissive="#4FA898" emissiveIntensity={0.45} />
           </mesh>
         </group>
       )}
@@ -242,7 +417,7 @@ const ProceduralGiftProp3D: React.FC<{
             <meshStandardMaterial
               color="#FFE89C"
               emissive="#FFCA58"
-              emissiveIntensity={0.95}
+              emissiveIntensity={1.25}
               roughness={0.3}
             />
           </mesh>
@@ -253,7 +428,7 @@ const ProceduralGiftProp3D: React.FC<{
 };
 
 /**
- * Cozy procedural 4-wall + ceiling bedroom stand-in built to exact v2 `roomContract.ts` coordinates.
+ * Cozy procedural 4-wall + ceiling bedroom stand-in built to exact `roomContract.ts` coordinates.
  * Rendered ONLY while `/models/cozy_bedroom.glb` is not yet on disk.
  */
 const ProceduralBedroomStandIn: React.FC<{
@@ -419,23 +594,20 @@ const ProceduralBedroomStandIn: React.FC<{
           <boxGeometry args={[0.72, 0.06, 1.32]} />
           <meshStandardMaterial color="#FFF3EB" roughness={0.65} />
         </mesh>
-        {/* Widescreen Pastel Gaming Monitor */}
         <mesh position={[1.86, 0.96, 0.55]} rotation={[0, -Math.PI / 2, 0]} castShadow>
           <boxGeometry args={[0.76, 0.44, 0.04]} />
           <meshStandardMaterial
             color="#FCEBF2"
             emissive="#A8D8FF"
-            emissiveIntensity={isMochiGaming ? 0.65 : 0.22}
+            emissiveIntensity={isMochiGaming ? 0.95 : 0.26}
           />
         </mesh>
-        {/* Headset on Desk Stand (hidden while Mochi is wearing it!) */}
         {!isMochiGaming && (
           <mesh position={[1.74, 0.78, 1.02]} castShadow>
             <torusGeometry args={[0.09, 0.022, 10, 20, Math.PI]} />
             <meshStandardMaterial color="#F6B0C6" roughness={0.45} />
           </mesh>
         )}
-        {/* Pastel Gaming Chair Seat at [1.16, 0.36, 0.55] */}
         <mesh position={[1.16, 0.33, 0.55]} castShadow receiveShadow>
           <cylinderGeometry args={[0.23, 0.22, 0.07, 22]} />
           <meshStandardMaterial color="#FAD4E0" roughness={0.78} />
@@ -467,30 +639,35 @@ interface CutawayNodeRefs {
   quiltFolded: THREE.Object3D[];
   quiltLegacy: THREE.Object3D[];
   headsetOnStand: THREE.Object3D[];
+  pcMonitorScreens: THREE.Mesh[];
 }
 
 export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
   placedGifts,
+  skyMode = 'morning',
   isMochiInBed = false,
   isMochiGaming = false,
+  onGiActiveChange,
   onSelectAnchor,
   onSelectFloorPoint,
   onTapWardrobe,
   onTapGift,
 }) => {
   const { gltf } = useHotGLTF('cozy_bedroom.glb');
+  const giLightmaps = useHotGiLightmaps();
   const [ripples, setRipples] = useState<GroundRipple[]>([]);
   const rippleIdRef = useRef(0);
   const pointerDownRef = useRef<{ x: number; y: number } | null>(null);
   const pcLightRef = useRef<THREE.PointLight | null>(null);
+  const ceilingFillRef = useRef<THREE.PointLight | null>(null);
 
   // Supplementary enclosing walls refs (only rendered if an older cached GLB lacks right/front/ceiling)
   const suppRightRef = useRef<THREE.Group | null>(null);
   const suppFrontRef = useRef<THREE.Group | null>(null);
   const suppCeilingRef = useRef<THREE.Group | null>(null);
 
-  // Clone and index `cozy_bedroom.glb` walls, ceiling, dual quilts, PC headset stand, & gifts
-  const { roomScene, embeddedGiftIds, nodeRefs } = useMemo(() => {
+  // Clone and index `cozy_bedroom.glb` walls, ceiling, dual quilts, PC headset stand, gifts, & `uv1` GI static materials
+  const { roomScene, embeddedGiftIds, nodeRefs, staticGiMaterials } = useMemo(() => {
     const emptyRefs: CutawayNodeRefs = {
       wallFront: [],
       wallRight: [],
@@ -501,6 +678,7 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
       quiltFolded: [],
       quiltLegacy: [],
       headsetOnStand: [],
+      pcMonitorScreens: [],
     };
 
     if (!gltf) {
@@ -508,19 +686,33 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
         roomScene: null,
         embeddedGiftIds: new Set<string>(),
         nodeRefs: emptyRefs,
+        staticGiMaterials: [] as THREE.MeshStandardMaterial[],
       };
     }
 
     const cloned = gltf.scene.clone(true);
     const foundGifts = new Set<string>();
+    const giMatCache = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+    const giMatList: THREE.MeshStandardMaterial[] = [];
+
+    const cloneForStaticGi = (srcMat: THREE.Material): THREE.Material => {
+      if (!(srcMat as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
+        return srcMat;
+      }
+      const cached = giMatCache.get(srcMat);
+      if (cached) return cached;
+
+      const stdClone = (srcMat as THREE.MeshStandardMaterial).clone();
+      stdClone.userData.baseColor = stdClone.color.clone();
+      if (stdClone.map) {
+        stdClone.map.colorSpace = THREE.SRGBColorSpace;
+      }
+      giMatCache.set(srcMat, stdClone);
+      giMatList.push(stdClone);
+      return stdClone;
+    };
 
     cloned.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        mesh.receiveShadow = true;
-        mesh.castShadow = !isTransparentGlassMesh(mesh);
-      }
-
       const n = obj.name;
       if (n === 'Wall_Front' || n.startsWith('Wall_Front')) {
         emptyRefs.wallFront.push(obj);
@@ -560,14 +752,97 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
           foundGifts.add(giftId);
         }
       }
+
+      if ((obj as THREE.Mesh).isMesh) {
+        const mesh = obj as THREE.Mesh;
+        const isGlass = isTransparentGlassMesh(mesh);
+        mesh.receiveShadow = true;
+        mesh.castShadow = !isGlass;
+
+        if (/^PC_Monitor_Screen/i.test(mesh.name)) {
+          emptyRefs.pcMonitorScreens.push(mesh);
+        }
+
+        // Bind Dual-UV (`uv1` / `TEXCOORD_1`) Cycles Ray-Traced GI slot on static room geometry
+        const attrs = mesh.geometry?.attributes;
+        if (attrs && !isGlass && !isDynamicToggleRoomProp(mesh)) {
+          if (!attrs.uv1 && attrs.uv2) {
+            mesh.geometry.setAttribute('uv1', attrs.uv2);
+          }
+          if (mesh.geometry.attributes.uv1) {
+            if (Array.isArray(mesh.material)) {
+              mesh.material = mesh.material.map((m) => cloneForStaticGi(m));
+            } else if (mesh.material) {
+              mesh.material = cloneForStaticGi(mesh.material);
+            }
+          }
+        }
+      }
     });
 
     return {
       roomScene: cloned,
       embeddedGiftIds: foundGifts,
       nodeRefs: emptyRefs,
+      staticGiMaterials: giMatList,
     };
   }, [gltf]);
+
+  // Select active time-of-day Cycles Ray-Traced GI Lightmap (`morning`, `sunset`, `night`/`rainy`)
+  const activeGiSlot: GiSlotKey =
+    skyMode === 'morning' ? 'morning' : skyMode === 'sunset' ? 'sunset' : 'night';
+  const activeGiTexture = giLightmaps[activeGiSlot];
+  const targetGiIntensity = GI_INTENSITY_BY_SKY[skyMode];
+  const targetGiTintHex = GI_TINT_BY_SKY[skyMode];
+  const isGiBound = Boolean(activeGiTexture && staticGiMaterials.length > 0);
+
+  useEffect(() => {
+    const skyTint = new THREE.Color(targetGiTintHex);
+    for (let i = 0; i < staticGiMaterials.length; i++) {
+      const mat = staticGiMaterials[i];
+      const baseColor =
+        (mat.userData.baseColor as THREE.Color | undefined) ?? new THREE.Color('#FFFFFF');
+      const hadMap = mat.lightMap !== null;
+      const hasMap = activeGiTexture !== null;
+      if (activeGiTexture) {
+        activeGiTexture.channel = 1;
+      }
+      mat.lightMap = activeGiTexture;
+      mat.lightMapIntensity = hasMap ? targetGiIntensity : 0;
+      mat.envMapIntensity = hasMap ? 0.68 : 1.0;
+      if (hasMap) {
+        mat.color.copy(baseColor).multiply(skyTint);
+      } else {
+        mat.color.copy(baseColor);
+      }
+      if (hadMap !== hasMap) {
+        mat.needsUpdate = true;
+      }
+    }
+    onGiActiveChange?.(isGiBound);
+  }, [
+    staticGiMaterials,
+    activeGiTexture,
+    targetGiIntensity,
+    targetGiTintHex,
+    isGiBound,
+    onGiActiveChange,
+  ]);
+
+  // Boost PC Monitor Screen emissive subtly during gaming so UnrealBloomPass emits a soft pastel glow
+  useEffect(() => {
+    for (const screenMesh of nodeRefs.pcMonitorScreens) {
+      const mats = Array.isArray(screenMesh.material)
+        ? screenMesh.material
+        : [screenMesh.material];
+      for (const m of mats) {
+        const std = m as THREE.MeshStandardMaterial;
+        if (std && std.isMeshStandardMaterial) {
+          std.emissiveIntensity = isMochiGaming ? 1.08 : 0.35;
+        }
+      }
+    }
+  }, [nodeRefs, isMochiGaming]);
 
   // Dynamically toggle embedded `Gift_*` visibility
   useEffect(() => {
@@ -637,11 +912,27 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
     if (suppCeilingRef.current) suppCeilingRef.current.visible = showCeiling;
 
     if (pcLightRef.current) {
-      const targetIntensity = isMochiGaming ? 0.95 : 0.25;
+      const targetIntensity = isMochiGaming ? 0.98 : 0.25;
       pcLightRef.current.intensity = THREE.MathUtils.lerp(
         pcLightRef.current.intensity,
         targetIntensity,
         1 - Math.exp(-dt * 6.0),
+      );
+    }
+
+    if (ceilingFillRef.current) {
+      const isNightLike = skyMode === 'night' || skyMode === 'rainy';
+      const targetFill = isNightLike
+        ? isGiBound
+          ? 0.05
+          : 0.14
+        : isGiBound
+          ? 0.18
+          : 0.42;
+      ceilingFillRef.current.intensity = THREE.MathUtils.lerp(
+        ceilingFillRef.current.intensity,
+        targetFill,
+        1 - Math.exp(-dt * 4.5),
       );
     }
   });
@@ -713,26 +1004,26 @@ export const BedroomModel3D: React.FC<BedroomModel3DProps> = ({
         ref={pcLightRef}
         position={ROOM_BOUNDS.pcMonitorLightPos}
         color="#C2D4FF"
-        intensity={isMochiGaming ? 0.95 : 0.25}
+        intensity={isMochiGaming ? 0.98 : 0.25}
         distance={2.2}
         decay={1.6}
       />
 
-      {/* Gentle Warm Overhead Ceiling PointLight */}
+      {/* Gentle Warm Overhead Ceiling PointLight (automatically softened once Cycles GI lightmaps bind) */}
       <pointLight
+        ref={ceilingFillRef}
         position={[0, 2.42, 0]}
         color="#FFE6C8"
-        intensity={0.45}
+        intensity={isGiBound ? 0.18 : 0.42}
         distance={5.5}
         decay={1.35}
       />
 
-      {/* Primary Bedroom Mesh: Hot-loads `/models/cozy_bedroom.glb`, with procedural fallback while building */}
+      {/* Primary Bedroom Mesh: Hot-loads `/models/cozy_bedroom.glb` + Cycles GI lightmaps */}
       {roomScene ? (
         <>
           <primitive object={roomScene} />
 
-          {/* Supplementary Enclosing Interior Shell ONLY if an older cached GLB lacks right/front/ceiling */}
           {needsSuppRightWall && (
             <group ref={suppRightRef}>
               <mesh position={[2.22, 1.32, 0]} receiveShadow>

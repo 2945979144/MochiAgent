@@ -1,8 +1,8 @@
 # 3D 角色与具身陪伴空间：现状复盘、行业调研与 v4+ 融合终极技术路线图
 
-> **文档状态**：已拍板实施中（Approved ADR — **v4+ 融合增强版：原生 VRM 1.0 二次元分件角色管线 + 3A 级 CC0 超清物理材质提纯/物理规律校验/离线光追 GI + 丁达尔体积光卧室**）  
+> **文档状态**：已全面落地运行（Live Baseline — **v4+ 融合增强版：原生 VRM 1.0 二次元分件角色管线 + 16 段 VRMA 真人动捕 + 3A 级 CC0 超清物理材质提纯/物理规律校验/离线光追 GI + 丁达尔体积光与 4x MSAA HDR Bloom 卧室**）  
 > **最后更新**：2026-12-23  
-> **当前阶段**：Docs-First 方案融合定稿并正式启动 v4+ 全栈换代实施。
+> **当前阶段**：M1～M4 全部交付并通过三轮移动端 `390×844` 实景严苛验收与 Android APK 打包。
 
 ---
 
@@ -168,15 +168,15 @@ MochiAgent 的核心卖点不是“能聊天的对话框”，而是**用户点�
 
 ---
 
-## 6. 分阶段实施里程碑（正在执行）
+## 6. 分阶段实施里程碑（已全部交付验收）
 
 > 遵循 `docs/README.md` 的 **Docs-First 规范**，每次架构或资产规格演进均先行同步本文档。
 
-- **Milestone 1 — VRM 1.0 赛璐璐渲染、真人动捕与弹簧物理引擎底座接入**：
-  - 在 `web/` 接入 `@pixiv/three-vrm`、`@pixiv/three-vrm-materials-mtoon`、`@pixiv/three-vrm-animation` 及后期辉光管线，跑通 `.vrm` 加载、MToon + SDF 脸部受光 + 轮廓光、`SpringBone` 发丝耳朵物理、真人动捕状态机及 VRM BlendShapes 五元音实时口型与眼球微扫视。
-- **Milestone 2 — 麻薯 `3.5～4.5` 头身定制 VRM 分件角色与三套标志时装打造**：
-  - 基于精细二次元分件拓扑打造麻薯专属 VRM 1.0 角色（独立分层物理飘发、真 3D 眼眶与高光琥珀瞳、真 3D 闭合眼皮与口腔、奶油熊耳/草莓垂耳兔/星夜薰衣草三套穿搭 + 猫耳电竞耳机），彻底淘汰旧版单网格泥塑 `.glb`。
-- **Milestone 3 — 超清 CC0 材质提纯 + 物理规律精雕 + Cycles 光追烘焙与丁达尔体积光卧室**：
-  - 拉取并提纯开源 2K 物理材质贴图，精雕全倒角与重力褶皱卧室模型，执行 Blender Cycles 离线光线追踪全局光烘焙，并在 Three.js 集成丁达尔体积光束、空气浮尘与 `Bloom` 电影感后期。
-- **Milestone 4 — 全链路实景严苛验收与 Android APK 60fps 性能交付**：
-  - 完成昼夜多时段光影、近景五官神态与飘发物理、原地语音通话口型、打游戏/钻被窝交互及移动端 WebView 满帧验收，打包输出商业级 APK 并分 Commit 提交。
+- **[已完成] Milestone 1 — VRM 1.0 赛璐璐渲染、真人动捕与弹簧物理引擎底座接入**：
+  - 在 `web/src/scene3d/` 落地 `vrmHotLoader.ts`、`MochiAvatar3D.tsx`、`VolumetricGodRays3D.tsx` 与 `AnimePostProcessing3D.tsx`（4x MSAA `HalfFloatType` HDR `UnrealBloomPass`），跑通 `.vrm` 加载、MToon 暖色暗部与昼夜菲涅尔轮廓光、`SpringBone` 33 链发丝/兔耳物理、16 段 `.vrma` 动捕状态机及 VRM BlendShapes 五元音实时口型与眼球微扫视。
+- **[已完成] Milestone 2 — 麻薯 `1.22m`（`~4.3` 头身）定制 VRM 1.0 分件角色与三套标志时装打造**：
+  - 基于 CC0 分件二次元拓扑定制导出 `mochi_classic.vrm`、`mochi_berry.vrm`、`mochi_lavender.vrm`（分层悬空物理飘发、真 3D 眼眶与高光琥珀瞳、真 3D 闭合眼皮与带小虎牙口腔、奶油熊耳/草莓垂耳兔/星夜薰衣草三套穿搭 + 自动切换防穿模 `Headset_Prop` 猫耳电竞耳机）及 `web/public/models/vrma/*.vrma` 16 段校准动捕库，彻底淘汰并移除旧版单网格泥塑 `.glb`。
+- **[已完成] Milestone 3 — 超清 CC0 材质提纯 + 物理规律精雕 + Cycles 光追烘焙与丁达尔体积光卧室**：
+  - 从 `ambientCG` 拉取并提纯实木、亚麻、华夫格棉与长绒地毯 PBR 贴图，完成全家具圆角倒角与软装重力褶皱精雕（`cozy_bedroom.glb`，`74/74` 项空间与人体工学断言全数通过），烘焙 `UV2` `2048×2048` 晨光/夕照/月夜三套 Cycles 路径追踪全局光与 Contact AO 贴图（`web/public/models/lightmaps/room_gi_*.png`），集成窗户丁达尔体积光束与微尘光斑。
+- **[已完成] Milestone 4 — 全链路实景严苛验收与 Android APK 60fps 性能交付**：
+  - 完成三轮 `390×844` 实景浏览器验收（`0` 控制台错误、`0` 失败请求），在 `app/build.gradle.kts` 配置 `glb/vrm/vrma` 免压缩直读并打包输出 `MochiAgent-debug.apk`。

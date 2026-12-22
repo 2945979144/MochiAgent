@@ -56,7 +56,7 @@ android {
     }
 
     androidResources {
-        noCompress += "glb"
+        noCompress += listOf("glb", "vrm", "vrma")
     }
 
     packaging {

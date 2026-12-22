@@ -493,19 +493,19 @@ function parseFastEmbodiedIntent(rawText: string): FastEmbodiedIntent | null {
     };
   }
 
-  // Spatial: Come Here / Center
-  if (/过来|离近点|走近点|到这来/.test(t)) {
+  // Spatial: Come Here / Wake Up / Center Rug
+  if (/过来|离近点|走近点|到这来|起床|起来|醒醒|别睡|地毯中央|站到地毯|去地毯|房间中央|房间中间|出来站|站中间/.test(t)) {
     return {
       kind: 'come_here',
       anchorId: 'center',
       wearHeadset: false,
       mood: 'happy',
-      expression: 'happy',
-      activitySubtitle: '正走过来面对面看着你',
+      expression: 'neutral',
+      activitySubtitle: '正站在地毯中央陪着你',
       dv: 0.16,
       da: 0.14,
       daff: 1.8,
-      reason: '小跑过来面对面陪伴',
+      reason: '乖乖起床走到地毯中央面对面陪伴',
     };
   }
 

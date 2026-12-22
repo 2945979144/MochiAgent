@@ -11,6 +11,7 @@ export interface DayNightSky3DProps {
   theme: RoomTheme;
   isNightRoutine?: boolean;
   hasStarLamp?: boolean;
+  giActive?: boolean;
 }
 
 interface SkyPalette {
@@ -94,12 +95,12 @@ const SKY_PALETTES: Record<SkyVisualMode, SkyPalette> = {
     horizon: '#283668',
     hemiSky: '#A4B9F2',
     hemiGround: '#6E576B',
-    hemiIntensity: 0.74,
+    hemiIntensity: 0.38,
     sunPos: [1.12, 2.55, -4.5],
     sunColor: '#9AB8F5',
     sunIntensity: 0.68,
     fillColor: '#FFEAD8',
-    fillIntensity: 0.58,
+    fillIntensity: 0.32,
     deskLampIntensity: 1.82,
     cloudColor: '#313E6E',
     cloudEmissive: '#141C3B',
@@ -118,12 +119,12 @@ const SKY_PALETTES: Record<SkyVisualMode, SkyPalette> = {
     horizon: '#6E86A3',
     hemiSky: '#A6BEDB',
     hemiGround: '#6B5653',
-    hemiIntensity: 0.74,
+    hemiIntensity: 0.52,
     sunPos: [1.05, 2.85, -4.4],
     sunColor: '#BED3F0',
     sunIntensity: 0.7,
     fillColor: '#F6E8DE',
-    fillIntensity: 0.52,
+    fillIntensity: 0.38,
     deskLampIntensity: 1.76,
     cloudColor: '#697F9C',
     cloudEmissive: '#324259',
@@ -311,6 +312,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
   theme,
   isNightRoutine = false,
   hasStarLamp = false,
+  giActive = false,
 }) => {
   const mode = resolveSkyVisualMode(theme, isNightRoutine);
   const palette = SKY_PALETTES[mode];
@@ -460,7 +462,12 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
     skyUniforms.uMid.value.lerp(targetColors.mid, lerpAlpha);
     skyUniforms.uHorizon.value.lerp(targetColors.horizon, lerpAlpha);
 
-    // 2. Smoothly transition Three.js lights
+    // 2. Smoothly transition Three.js lights (calibrated so moonlit nights stay cozy while MToon face remains warm)
+    const isDarkSky = mode === 'night' || mode === 'rainy';
+    const hemiScale = giActive ? (isDarkSky ? 0.94 : 0.6) : 1.0;
+    const sunScale = giActive ? (isDarkSky ? 0.88 : 0.8) : 1.0;
+    const fillScale = giActive ? (isDarkSky ? 0.92 : 0.74) : 1.0;
+
     if (hemiRef.current) {
       targetColors.hemiSky.set(palette.hemiSky);
       targetColors.hemiGround.set(palette.hemiGround);
@@ -468,7 +475,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
       hemiRef.current.groundColor.lerp(targetColors.hemiGround, lerpAlpha);
       hemiRef.current.intensity = THREE.MathUtils.lerp(
         hemiRef.current.intensity,
-        palette.hemiIntensity,
+        palette.hemiIntensity * hemiScale,
         lerpAlpha,
       );
     }
@@ -480,7 +487,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
       dirLightRef.current.position.lerp(targetColors.sunVec, lerpAlpha);
       dirLightRef.current.intensity = THREE.MathUtils.lerp(
         dirLightRef.current.intensity,
-        palette.sunIntensity,
+        palette.sunIntensity * sunScale,
         lerpAlpha,
       );
     }
@@ -490,7 +497,7 @@ export const DayNightSky3D: React.FC<DayNightSky3DProps> = ({
       fillLightRef.current.color.lerp(targetColors.fill, lerpAlpha);
       fillLightRef.current.intensity = THREE.MathUtils.lerp(
         fillLightRef.current.intensity,
-        palette.fillIntensity,
+        palette.fillIntensity * fillScale,
         lerpAlpha,
       );
     }

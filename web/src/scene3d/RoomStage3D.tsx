@@ -7,24 +7,26 @@ import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import { cozyAudio } from '../audio';
 import { bridge } from '../bridge';
 import type { HeadwearId, OutfitId, PropAccessoryId, RoomTheme } from '../types';
+import { AnimePostProcessing3D } from './AnimePostProcessing3D';
 import { BedroomModel3D } from './BedroomModel3D';
-import { registerLive3DCaptureHandler } from './captureBridge3D';
-import { DayNightSky3D } from './DayNightSky3D';
+import { DayNightSky3D, resolveSkyVisualMode } from './DayNightSky3D';
 import { MochiAvatar3D, type MochiScreenProjection } from './MochiAvatar3D';
 import {
   ROOM_ANCHORS,
   type Mochi3DFaceExpression,
   type RoomAnchorId,
 } from './roomContract';
+import { VolumetricGodRays3D } from './VolumetricGodRays3D';
 
-// Immersive interior doorway camera threshold (100% enclosed by 4 walls, floor, & wood-beam ceiling)
-const DEFAULT_CAM_POS: [number, number, number] = [0.28, 1.44, 2.92];
-const DEFAULT_ORBIT_TARGET: [number, number, number] = [-0.04, 0.72, -0.35];
-const FOCUS_PIVOT_BASE: [number, number, number] = [0.0, 0.7, -0.28];
+// Immersive interior doorway camera threshold calibrated for 1.22m (~4.1-head) VRM 1.0 Mochi
+const DEFAULT_CAM_POS: [number, number, number] = [0.28, 1.5, 2.98];
+const DEFAULT_ORBIT_TARGET: [number, number, number] = [-0.04, 0.82, -0.32];
+const FOCUS_PIVOT_BASE: [number, number, number] = [0.0, 0.8, -0.28];
 
-// Co-frame chat camera framing: places Mochi's face & shoulders cleanly in the top ~39% window
-const CHAT_CAM_POS: [number, number, number] = [0.46, 0.94, 1.72];
-const CHAT_ORBIT_TARGET: [number, number, number] = [0.05, 0.22, 0.18];
+// Co-frame chat camera framing: places 1.22m Mochi's upper torso, face, & plush ears comfortably
+// in the upper ~40% window above the chat drawer with zero ear cropping on portrait or wide screens
+const CHAT_CAM_POS: [number, number, number] = [0.46, 1.24, 2.22];
+const CHAT_ORBIT_TARGET: [number, number, number] = [0.05, 0.62, 0.18];
 
 function computeResponsiveFov(width: number, height: number): number {
   const aspect = width / Math.max(1, height);
@@ -34,9 +36,15 @@ function computeResponsiveFov(width: number, height: number): number {
 }
 
 function clampCameraInsideRoom(pos: THREE.Vector3): void {
-  pos.x = THREE.MathUtils.clamp(pos.x, -1.68, 1.68);
-  pos.y = THREE.MathUtils.clamp(pos.y, 0.48, 2.08);
-  pos.z = THREE.MathUtils.clamp(pos.z, -0.85, 3.18);
+  pos.x = THREE.MathUtils.clamp(pos.x, -1.84, 1.84);
+  pos.y = THREE.MathUtils.clamp(pos.y, 0.36, 2.16);
+  pos.z = THREE.MathUtils.clamp(pos.z, -1.55, 3.18);
+}
+
+function clampOrbitTargetInsideRoom(target: THREE.Vector3): void {
+  target.x = THREE.MathUtils.clamp(target.x, -1.65, 1.65);
+  target.y = THREE.MathUtils.clamp(target.y, 0.25, 1.65);
+  target.z = THREE.MathUtils.clamp(target.z, -1.65, 1.25);
 }
 
 class WebGLStageErrorBoundary extends Component<
@@ -66,26 +74,6 @@ class WebGLStageErrorBoundary extends Component<
   }
 }
 
-const StageCaptureBridge: React.FC = () => {
-  const { gl, scene, camera } = useThree();
-
-  useEffect(() => {
-    registerLive3DCaptureHandler(() => {
-      try {
-        gl.render(scene, camera);
-        return gl.domElement.toDataURL('image/png');
-      } catch {
-        return null;
-      }
-    });
-    return () => {
-      registerLive3DCaptureHandler(null);
-    };
-  }, [gl, scene, camera]);
-
-  return null;
-};
-
 interface CameraDirectorProps {
   activeAnchorId: RoomAnchorId;
   customFloorTarget: [number, number, number] | null;
@@ -110,6 +98,7 @@ const CameraDirector3D: React.FC<CameraDirectorProps> = ({
 
   const isDraggingRef = useRef(false);
   const isResettingRef = useRef(false);
+  const userPannedTargetRef = useRef(false);
   const wasCloseModeRef = useRef(false);
   const voiceDollyActiveRef = useRef(false);
   const returningFromCloseRef = useRef(false);
@@ -158,10 +147,21 @@ const CameraDirector3D: React.FC<CameraDirectorProps> = ({
       prevResetRef.current = resetSeq;
       savedRoomCamPosRef.current.set(...DEFAULT_CAM_POS);
       isResettingRef.current = true;
+      userPannedTargetRef.current = false;
       returningFromCloseRef.current = false;
       voiceDollyActiveRef.current = false;
     }
   }, [resetSeq]);
+
+  // Release manual pan lock when Mochi moves to a new anchor / floor spot so camera gently follows
+  const prevDestKeyRef = useRef(`${activeAnchorId}|${customFloorTarget?.join(',') ?? ''}`);
+  useEffect(() => {
+    const nextKey = `${activeAnchorId}|${customFloorTarget?.join(',') ?? ''}`;
+    if (nextKey !== prevDestKeyRef.current) {
+      prevDestKeyRef.current = nextKey;
+      userPannedTargetRef.current = false;
+    }
+  }, [activeAnchorId, customFloorTarget]);
 
   // Save/restore room camera angle across Co-Frame Chat or In-Scene Voice Call transitions
   const isCloseMode = chatOpen || voiceCallActive;
@@ -201,27 +201,30 @@ const CameraDirector3D: React.FC<CameraDirectorProps> = ({
       return;
     }
 
-    // 2. In-Scene Face-to-Face Voice Call Framing (eye-level ~2.05m distance, free user orbit!)
+    // 2. In-Scene Face-to-Face Voice Call Framing (eye-level `cameraFocus.y + 0.14`, ~2.12m hero distance)
     if (voiceCallActive) {
       const spec = ROOM_ANCHORS[activeAnchorId] ?? ROOM_ANCHORS.center;
       scratch.desiredTarget.set(
         spec.cameraFocus[0],
-        spec.cameraFocus[1] + 0.08,
+        spec.cameraFocus[1] + 0.14,
         spec.cameraFocus[2],
       );
-      controls.target.lerp(scratch.desiredTarget, alpha);
+      if (!isDraggingRef.current && !userPannedTargetRef.current) {
+        controls.target.lerp(scratch.desiredTarget, alpha);
+      }
+      clampOrbitTargetInsideRoom(controls.target);
 
       if (voiceDollyActiveRef.current && !isDraggingRef.current) {
         scratch.rayDir.copy(camera.position).sub(scratch.desiredTarget);
         if (scratch.rayDir.lengthSq() < 0.01) {
-          scratch.rayDir.set(0.18, 0.25, 1.0);
+          scratch.rayDir.set(0.18, 0.22, 1.0);
         }
-        scratch.rayDir.normalize().multiplyScalar(2.05);
+        scratch.rayDir.normalize().multiplyScalar(2.12);
         scratch.voiceGoalPos.copy(scratch.desiredTarget).add(scratch.rayDir);
         scratch.voiceGoalPos.y = THREE.MathUtils.clamp(
-          scratch.desiredTarget.y + 0.26,
-          0.78,
-          1.55,
+          scratch.desiredTarget.y + 0.22,
+          0.86,
+          1.66,
         );
         clampCameraInsideRoom(scratch.voiceGoalPos);
 
@@ -232,13 +235,22 @@ const CameraDirector3D: React.FC<CameraDirectorProps> = ({
       }
 
       controls.update();
+      clampOrbitTargetInsideRoom(controls.target);
       clampCameraInsideRoom(camera.position);
+
+      const voiceMoved =
+        camera.position.distanceTo(scratch.defaultPos) > 0.24 ||
+        controls.target.distanceTo(scratch.desiredTarget) > 0.18;
+      if (voiceMoved !== lastMovedStateRef.current) {
+        lastMovedStateRef.current = voiceMoved;
+        onCameraMovedChange(voiceMoved);
+      }
       return;
     }
 
     // 3. Normal Immersive Interior Bedroom Framing (gentle follow toward Mochi's active furniture)
     if (customFloorTarget) {
-      scratch.anchorFocus.set(customFloorTarget[0], 0.58, customFloorTarget[2]);
+      scratch.anchorFocus.set(customFloorTarget[0], 0.76, customFloorTarget[2]);
       scratch.desiredTarget.copy(scratch.pivotBase).lerp(scratch.anchorFocus, 0.42);
     } else if (activeAnchorId === 'center') {
       scratch.desiredTarget.copy(scratch.defaultTarget);
@@ -252,9 +264,7 @@ const CameraDirector3D: React.FC<CameraDirectorProps> = ({
       scratch.desiredTarget.y -= 0.14;
     }
 
-    // Natural interior head-turn sweep: as user orbits left/right from the doorway, gently sweep
-    // gaze across [-1.25..+1.25] so Study Desk + Corkboard (front-left) and PC Station + Floor Mirror
-    // (front-right) both enter full portrait view with zero outer-wall void!
+    // Natural interior head-turn sweep across [-1.28..+1.28]
     if (!isResettingRef.current) {
       const camAzimuth = Math.atan2(
         camera.position.x - scratch.pivotBase.x,
@@ -273,12 +283,19 @@ const CameraDirector3D: React.FC<CameraDirectorProps> = ({
       );
     }
 
-    controls.target.lerp(scratch.desiredTarget, 1 - Math.exp(-dt * 4.2));
+    if (!isDraggingRef.current && (!userPannedTargetRef.current || isResettingRef.current)) {
+      controls.target.lerp(scratch.desiredTarget, 1 - Math.exp(-dt * 4.2));
+    }
+    clampOrbitTargetInsideRoom(controls.target);
 
     if (isResettingRef.current && !isDraggingRef.current) {
       camera.position.lerp(scratch.defaultPos, alpha);
-      if (camera.position.distanceTo(scratch.defaultPos) < 0.025) {
+      if (
+        camera.position.distanceTo(scratch.defaultPos) < 0.025 &&
+        controls.target.distanceTo(scratch.desiredTarget) < 0.03
+      ) {
         camera.position.copy(scratch.defaultPos);
+        controls.target.copy(scratch.desiredTarget);
         isResettingRef.current = false;
       }
     } else if (returningFromCloseRef.current && !isDraggingRef.current) {
@@ -289,9 +306,12 @@ const CameraDirector3D: React.FC<CameraDirectorProps> = ({
     }
 
     controls.update();
+    clampOrbitTargetInsideRoom(controls.target);
     clampCameraInsideRoom(camera.position);
 
-    const moved = camera.position.distanceTo(scratch.defaultPos) > 0.24;
+    const moved =
+      camera.position.distanceTo(scratch.defaultPos) > 0.24 ||
+      controls.target.distanceTo(scratch.desiredTarget) > 0.16;
     if (moved !== lastMovedStateRef.current) {
       lastMovedStateRef.current = moved;
       onCameraMovedChange(moved);
@@ -302,7 +322,8 @@ const CameraDirector3D: React.FC<CameraDirectorProps> = ({
     <OrbitControls
       ref={controlsRef}
       makeDefault
-      enablePan={false}
+      enablePan={true}
+      panSpeed={0.65}
       enableDamping
       dampingFactor={0.07}
       rotateSpeed={0.72}
@@ -311,13 +332,23 @@ const CameraDirector3D: React.FC<CameraDirectorProps> = ({
       maxAzimuthAngle={1.28}
       minPolarAngle={0.72}
       maxPolarAngle={1.44}
-      minDistance={1.25}
-      maxDistance={3.28}
+      minDistance={0.62}
+      maxDistance={3.32}
       onStart={() => {
         isDraggingRef.current = true;
         isResettingRef.current = false;
         returningFromCloseRef.current = false;
         voiceDollyActiveRef.current = false;
+      }}
+      onChange={() => {
+        if (!controlsRef.current) return;
+        clampOrbitTargetInsideRoom(controlsRef.current.target);
+        if (
+          isDraggingRef.current &&
+          controlsRef.current.target.distanceTo(scratch.desiredTarget) > 0.06
+        ) {
+          userPannedTargetRef.current = true;
+        }
       }}
       onEnd={() => {
         isDraggingRef.current = false;
@@ -383,6 +414,7 @@ export const RoomStage3D: React.FC<RoomStage3DProps> = ({
 }) => {
   const [isCameraMoved, setIsCameraMoved] = useState(false);
   const [resetSeq, setResetSeq] = useState(0);
+  const [giActive, setGiActive] = useState(false);
   const [isMochiInBed, setIsMochiInBed] = useState(() => targetAnchorId === 'bed');
   const [isMochiGaming, setIsMochiGaming] = useState(
     () => Boolean(wearHeadset || forceWearHeadset || targetAnchorId === 'pc_desk'),
@@ -417,6 +449,7 @@ export const RoomStage3D: React.FC<RoomStage3DProps> = ({
     [onScreenProjection],
   );
 
+  const skyMode = resolveSkyVisualMode(theme, isNightRoutine);
   const hasStarLamp = placedGifts.includes('star_lamp');
   const effectiveWearHeadset = Boolean(wearHeadset || forceWearHeadset);
 
@@ -440,7 +473,7 @@ export const RoomStage3D: React.FC<RoomStage3DProps> = ({
           }}
           className="h-full w-full touch-none"
         >
-          <StageCaptureBridge />
+          <AnimePostProcessing3D threshold={0.86} strength={0.24} radius={0.55} />
 
           <CameraDirector3D
             activeAnchorId={targetAnchorId}
@@ -456,14 +489,19 @@ export const RoomStage3D: React.FC<RoomStage3DProps> = ({
             theme={theme}
             isNightRoutine={isNightRoutine}
             hasStarLamp={hasStarLamp}
+            giActive={giActive}
           />
+
+          <VolumetricGodRays3D mode={skyMode} />
 
           <Suspense fallback={null}>
             <BedroomModel3D
               placedGifts={placedGifts}
               activeAnchorId={targetAnchorId}
+              skyMode={skyMode}
               isMochiInBed={isMochiInBed}
               isMochiGaming={isMochiGaming}
+              onGiActiveChange={setGiActive}
               onSelectAnchor={(aid) => {
                 cozyAudio.playTap();
                 bridge.hapticTick('soft');
@@ -479,6 +517,7 @@ export const RoomStage3D: React.FC<RoomStage3DProps> = ({
 
             <MochiAvatar3D
               outfit={outfit}
+              skyMode={skyMode}
               targetAnchorId={targetAnchorId}
               customFloorTarget={customFloorTarget}
               chatOpen={chatOpen}
@@ -499,9 +538,13 @@ export const RoomStage3D: React.FC<RoomStage3DProps> = ({
         </Canvas>
       </WebGLStageErrorBoundary>
 
-      {/* Compact Floating '重置视角' Pill ONLY When User Rotated/Zoomed Camera */}
+      {/* Compact Floating '重置视角' Pill ONLY When User Rotated/Zoomed/Panned Camera */}
       {isCameraMoved && !chatOpen && !feedTrayOpen && (
-        <div className="pointer-events-none absolute inset-x-0 bottom-[82px] z-[18] flex justify-center px-3">
+        <div
+          className={`pointer-events-none absolute inset-x-0 z-[18] flex justify-center px-3 transition-all duration-200 ${
+            voiceCallActive ? 'bottom-[152px]' : 'bottom-[82px]'
+          }`}
+        >
           <button
             type="button"
             onClick={handleResetCamera}

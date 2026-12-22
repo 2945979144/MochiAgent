@@ -1,4 +1,4 @@
-// Single-Source-of-Truth 3D Spatial Layout Contract v2 shared between Blender `.glb` assets and Three.js Runtime.
+// Single-Source-of-Truth 3D Spatial Layout Contract v4+ shared between Blender `.vrm` / `.glb` assets and Three.js Runtime.
 
 export type RoomAnchorId =
   | 'center'
@@ -68,10 +68,11 @@ export const ROOM_BOUNDS = {
   windowCenter: [0.55, 1.4, -1.9] as [number, number, number],
 };
 
+// v4+ ~4.1-Head Anime Companion Proportions (1.22m standing height)
 export const MOCHI_3D_LOCOMOTION = {
-  standingHeight: 0.96,
-  walkSpeedMps: 1.38,
-  turnSpeedRadPerSec: 9.5,
+  standingHeight: 1.22,
+  walkSpeedMps: 1.35,
+  turnSpeedRadPerSec: 8.8,
 };
 
 export const ROOM_ANCHORS: Record<RoomAnchorId, RoomAnchorSpec> = {
@@ -83,7 +84,7 @@ export const ROOM_ANCHORS: Record<RoomAnchorId, RoomAnchorSpec> = {
     interactPos: [0.05, 0.0, 0.18],
     interactYaw: 0.0,
     animation: 'Idle',
-    cameraFocus: [0.05, 0.56, 0.18],
+    cameraFocus: [0.05, 0.78, 0.18],
   },
   desk: {
     id: 'desk',
@@ -91,10 +92,10 @@ export const ROOM_ANCHORS: Record<RoomAnchorId, RoomAnchorSpec> = {
     activityLabel: '正坐在书桌前认真写手账',
     nightActivityLabel: '正借着小台灯写今日日记',
     approachPos: [-0.74, 0.0, 1.0],
-    interactPos: [-1.18, 0.34, 1.0],
+    interactPos: [-1.25, 0.34, 1.0],
     interactYaw: -Math.PI / 2,
     animation: 'Sit_Write',
-    cameraFocus: [-1.35, 0.64, 1.0],
+    cameraFocus: [-1.35, 0.84, 1.0],
   },
   pc_desk: {
     id: 'pc_desk',
@@ -102,10 +103,10 @@ export const ROOM_ANCHORS: Record<RoomAnchorId, RoomAnchorSpec> = {
     activityLabel: '正戴着猫耳耳机认真打游戏',
     nightActivityLabel: '正戴着猫耳耳机在屏幕光下打游戏',
     approachPos: [0.68, 0.0, 0.55],
-    interactPos: [1.22, 0.36, 0.55],
+    interactPos: [1.31, 0.36, 0.55],
     interactYaw: Math.PI / 2,
     animation: 'Sit_PC_Game',
-    cameraFocus: [1.38, 0.68, 0.55],
+    cameraFocus: [1.38, 0.88, 0.55],
     wearHeadset: true,
   },
   bed: {
@@ -114,10 +115,10 @@ export const ROOM_ANCHORS: Record<RoomAnchorId, RoomAnchorSpec> = {
     activityLabel: '正钻在被窝里小憩打盹',
     nightActivityLabel: '已经钻进温暖被窝睡着啦',
     approachPos: [-0.48, 0.0, -0.82],
-    interactPos: [-1.48, 0.39, -0.93],
+    interactPos: [-1.49, 0.388, -1.1],
     interactYaw: 0.0,
     animation: 'Sleep_Bed',
-    cameraFocus: [-1.38, 0.52, -0.98],
+    cameraFocus: [-1.46, 0.56, -1.42],
   },
   window: {
     id: 'window',
@@ -128,7 +129,7 @@ export const ROOM_ANCHORS: Record<RoomAnchorId, RoomAnchorSpec> = {
     interactPos: [0.55, 0.0, -1.5],
     interactYaw: Math.PI,
     animation: 'Lean_Window',
-    cameraFocus: [0.55, 0.88, -1.6],
+    cameraFocus: [0.55, 1.02, -1.6],
   },
   cushion: {
     id: 'cushion',
@@ -138,7 +139,7 @@ export const ROOM_ANCHORS: Record<RoomAnchorId, RoomAnchorSpec> = {
     interactPos: [0.36, 0.12, 0.52],
     interactYaw: -0.25,
     animation: 'Sit_Cushion',
-    cameraFocus: [0.32, 0.48, 0.52],
+    cameraFocus: [0.32, 0.64, 0.52],
   },
   wardrobe: {
     id: 'wardrobe',
@@ -148,7 +149,7 @@ export const ROOM_ANCHORS: Record<RoomAnchorId, RoomAnchorSpec> = {
     interactPos: [1.22, 0.0, -1.28],
     interactYaw: 0.65,
     animation: 'Wave_Happy',
-    cameraFocus: [1.52, 0.88, -1.42],
+    cameraFocus: [1.52, 0.98, -1.42],
   },
 };
 

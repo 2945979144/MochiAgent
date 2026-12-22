@@ -29,7 +29,7 @@ async function tryFetchAndParseSingleUrl(url: string, bustCache: boolean): Promi
   try {
     const fetchUrl = bustCache ? `${url}${url.includes('?') ? '&' : '?'}t=${Date.now()}` : url;
     const res = await fetch(fetchUrl, {
-      cache: bustCache ? 'no-store' : 'no-cache',
+      cache: bustCache ? 'no-store' : 'default',
     });
     if (!res.ok) return null;
 
@@ -59,6 +59,8 @@ async function tryFetchAndParseSingleUrl(url: string, bustCache: boolean): Promi
 
 export async function loadHotGlb(modelFileName: string, bustCache = false): Promise<GLTF | null> {
   const key = modelFileName.replace(/^\.?\/?(models\/)?/, '');
+  if (!key) return null;
+
   if (!bustCache) {
     const cached = parsedGltfCache.get(key);
     if (cached) return cached;
@@ -93,17 +95,20 @@ export interface HotGltfState {
 }
 
 /**
- * Loads a `.glb` asset from `/models/<modelFileName>`.
- * If the `.glb` is not on disk yet, gracefully returns `gltf: null` so a procedural 3D stand-in
- * renders with zero errors, and automatically hot-loads the real `.glb` as soon as it appears on disk.
+ * Loads a `.glb` asset once from `/models/<modelFileName>` and caches it in memory.
+ * Zero background HEAD/GET polling timers once loaded so the browser network tab stays 100% silent.
  */
-export function useHotGLTF(modelFileName: string, pollIntervalMs = 3500): HotGltfState {
+export function useHotGLTF(modelFileName: string): HotGltfState {
   const key = modelFileName.replace(/^\.?\/?(models\/)?/, '');
-  const [gltf, setGltf] = useState<GLTF | null>(() => parsedGltfCache.get(key) ?? null);
+  const [gltf, setGltf] = useState<GLTF | null>(() =>
+    key ? parsedGltfCache.get(key) ?? null : null,
+  );
 
   useEffect(() => {
-    let cancelled = false;
-    let pollTimer: number | null = null;
+    if (!key) {
+      setGltf(null);
+      return;
+    }
 
     const cached = parsedGltfCache.get(key);
     if (cached) {
@@ -111,27 +116,17 @@ export function useHotGLTF(modelFileName: string, pollIntervalMs = 3500): HotGlt
       return;
     }
 
-    const attempt = async (bust: boolean) => {
-      const loaded = await loadHotGlb(key, bust);
-      if (cancelled) return;
-      if (loaded) {
+    let cancelled = false;
+    void loadHotGlb(key, false).then((loaded) => {
+      if (!cancelled && loaded) {
         setGltf(loaded);
-      } else if (pollIntervalMs > 0) {
-        pollTimer = window.setTimeout(() => {
-          void attempt(true);
-        }, pollIntervalMs);
       }
-    };
-
-    void attempt(false);
+    });
 
     return () => {
       cancelled = true;
-      if (pollTimer !== null) {
-        window.clearTimeout(pollTimer);
-      }
     };
-  }, [key, pollIntervalMs]);
+  }, [key]);
 
   return {
     gltf,
