@@ -18,7 +18,7 @@
 
 | 文档 | 核心内容 | 状态 |
 | :--- | :--- | :--- |
-| **[3D_CHARACTER_AND_SCENE_ROADMAP.md](3D_CHARACTER_AND_SCENE_ROADMAP.md)** | **【核心选型与 v4 路线图】** 3D 角色与陪伴空间 v1→v3 现状与根因复盘、行业标杆调研（米哈游 NPR / VRM 1.0 / Tripo 3D 对比）、以及已拍板的 **v4 原生 VRM 分件角色 + MToon/SDF + SpringBone 物理 + VRMA 真人动捕 + Cycles 全局光烘焙卧室** 完整实施方案 | **v4 路线已拍板（待实施）** |
+| **[3D_CHARACTER_AND_SCENE_ROADMAP.md](3D_CHARACTER_AND_SCENE_ROADMAP.md)** | **【核心选型与 v4+ 融合路线图】** 3D 角色与陪伴空间 v1→v3 根因复盘、行业调研（米哈游 NPR / VRM 1.0 / Tripo 3D / 3A 漫游管线对比）、以及 **v4+ 原生 VRM 分件角色 + MToon/SDF + SpringBone 物理 + VRMA 真人动捕 + CC0 超清材质提纯/物理规律精雕/离线光追 GI 丁达尔体积光卧室** 实施方案 | **v4+ 已拍板实施中** |
 | **[ARCHITECTURE.md](ARCHITECTURE.md)** | 全栈认知与具身架构总览：Android Kotlin 双回路认知内核（System 1/2）、MemGPT 双层记忆与 FTS4 检索、PAD 情感稳态、统一模型网关与 3D 具身空间运行时拓扑 | 已同步至 v3 基线 |
 | **[MODEL_GATEWAY.md](MODEL_GATEWAY.md)** | 统一模型网关层（`gateway/` FastAPI + `web/src/gateway/` + Android `com.mochi.agent.gateway`）：LLM 流式路由、7 款免费高拟真神经少女音色 TTS 评测矩阵、本地离线 ASR 与实时口型音频包络协议 | 已落地运行 |
 | **[CONTRACT.md](CONTRACT.md)** | Kotlin ↔ WebView 原生桥接协议、枚举契约与 `perform_room_action` / `embodied_action` 3D 具身空间事件规范 | 已同步至 v3 基线 |
