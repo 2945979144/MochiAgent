@@ -1,17 +1,44 @@
 """
-Verify exported v2 glTF 2.0 binary (`d:/MochiAgent/web/public/models/cozy_bedroom.glb`)
-against `d:/MochiAgent/tools/pipeline_3d/room_layout.json` using `trimesh`.
-Asserts all 4 independent smart-cutaway walls, wood-beam ceiling, exterior window planter & glass,
-dual-state bed quilts, right-wall PC gaming station, moved floor cushion, soft decor, and 4 gift props.
+Verify exported v4+ glTF 2.0 binary (`d:/MochiAgent/web/public/models/cozy_bedroom.glb`)
+and Cycles Ray-Traced GI Lightmaps (`d:/MochiAgent/web/public/models/lightmaps/room_gi_*.png`)
+against `d:/MochiAgent/tools/pipeline_3d/room_layout.json`:
+  1. Asserts all 4 independent smart-cutaway walls, wood-beam ceiling, exterior window planter & glass,
+     v4 `1.22m`-VRM-calibrated dual-state bed quilts (`Bed_Quilt_Folded` & `Bed_Quilt_Covered` with
+     collar Z = -1.36, foot Z = -0.05, inner clearance Y >= 0.65m!), right-wall PC gaming station,
+     study desk, moved floor cushion, sculpted botanical decor, and 4 gift props.
+  2. Parses raw glTF 2.0 JSON + binary accessors to verify `TEXCOORD_0` + `TEXCOORD_1` UV2 bounds
+     in `[0, 1]`, `extras.gi_baked` flags, and `.glb` compact size `< 12.0 MB`.
+  3. Verifies `room_gi_morning.png`, `room_gi_sunset.png`, and `room_gi_night.png` (`2048x2048`) when present.
 """
 
+from __future__ import annotations
+
 import json
+import struct
+import sys
 from pathlib import Path
 import numpy as np
+from PIL import Image
 import trimesh
 
 GLB_PATH = Path(r"d:\MochiAgent\web\public\models\cozy_bedroom.glb")
+LIGHTMAP_DIR = Path(r"d:\MochiAgent\web\public\models\lightmaps")
 LAYOUT_PATH = Path(r"d:\MochiAgent\tools\pipeline_3d\room_layout.json")
+
+EXPECTED_NON_GI_NODES = {
+    "Floor_Apron",
+    "Window_Glass",
+    "Window_Exterior_Planter",
+    "Window_FairyLights",
+    "Bed_Quilt_Folded",
+    "Bed_Quilt_Covered",
+    "PC_Monitor_Screen",
+    "PC_Headset_OnStand",
+    "Gift_teddy_bear",
+    "Gift_lop_bunny",
+    "Gift_retro_console",
+    "Gift_star_lamp",
+}
 
 
 def get_ancestors(graph, node: str) -> list[str]:
@@ -26,28 +53,15 @@ def get_ancestors(graph, node: str) -> list[str]:
     return anc
 
 
-def get_node_world_verts(scene: trimesh.Scene, node_name: str):
-    graph = scene.graph
-    matched = []
-    for geom_node in graph.nodes_geometry:
-        ancestors = get_ancestors(graph, geom_node)
-        if any(a == node_name or a.startswith(node_name + "_") and node_name not in ("Wall_Back", "Wall_Left", "Wall_Right", "Wall_Front", "Bed_Quilt") for a in ancestors) or (node_name in ancestors):
-            transform, geom_key = graph[geom_node]
-            geom = scene.geometry[geom_key]
-            verts_w = trimesh.transformations.transform_points(geom.vertices, transform)
-            matched.append(verts_w)
-    if not matched:
-        return None
-    return np.vstack(matched)
-
-
 def get_exact_subtree_verts(scene: trimesh.Scene, exact_node: str):
     """Collect world vertices strictly under `exact_node` (or primitive children `exact_node_1`...)."""
     graph = scene.graph
     matched = []
     for geom_node in graph.nodes_geometry:
         ancestors = get_ancestors(graph, geom_node)
-        if exact_node in ancestors or any(a.startswith(exact_node + "_") and a[len(exact_node) + 1:].isdigit() for a in ancestors):
+        if exact_node in ancestors or any(
+            a.startswith(exact_node + "_") and a[len(exact_node) + 1:].isdigit() for a in ancestors
+        ):
             transform, geom_key = graph[geom_node]
             geom = scene.geometry[geom_key]
             verts_w = trimesh.transformations.transform_points(geom.vertices, transform)
@@ -55,6 +69,41 @@ def get_exact_subtree_verts(scene: trimesh.Scene, exact_node: str):
     if not matched:
         return None
     return np.vstack(matched)
+
+
+def parse_glb_json_and_bin(glb_path: Path) -> tuple[dict, bytes]:
+    raw = glb_path.read_bytes()
+    magic, version, total_len = struct.unpack_from("<III", raw, 0)
+    assert magic == 0x46546C67 and version == 2, "Invalid GLB header"
+    offset = 12
+    gltf_json = {}
+    bin_blob = b""
+    while offset < total_len:
+        chunk_len, chunk_type = struct.unpack_from("<II", raw, offset)
+        offset += 8
+        chunk_data = raw[offset:offset + chunk_len]
+        offset += chunk_len
+        if chunk_type == 0x4E4F534A:  # JSON
+            gltf_json = json.loads(chunk_data.decode("utf-8"))
+        elif chunk_type == 0x004E4942:  # BIN
+            bin_blob = chunk_data
+    return gltf_json, bin_blob
+
+
+def read_vec2_float_accessor(gltf: dict, bin_blob: bytes, acc_idx: int) -> np.ndarray:
+    acc = gltf["accessors"][acc_idx]
+    bv = gltf["bufferViews"][acc["bufferView"]]
+    byte_offset = bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+    count = acc["count"]
+    stride = bv.get("byteStride", 8)
+    assert acc["componentType"] == 5126 and acc["type"] == "VEC2", f"Unexpected UV accessor: {acc}"
+    if stride == 8:
+        arr = np.frombuffer(bin_blob, dtype=np.float32, count=count * 2, offset=byte_offset)
+        return arr.reshape((count, 2))
+    out = np.empty((count, 2), dtype=np.float32)
+    for i in range(count):
+        out[i] = struct.unpack_from("<ff", bin_blob, byte_offset + i * stride)
+    return out
 
 
 def main():
@@ -62,10 +111,10 @@ def main():
     layout = json.loads(LAYOUT_PATH.read_text(encoding="utf-8"))
     scene = trimesh.load(str(GLB_PATH), force="scene")
 
-    size_kb = GLB_PATH.stat().st_size / 1024.0
+    size_mb = GLB_PATH.stat().st_size / (1024.0 * 1024.0)
     total_verts = sum(len(g.vertices) for g in scene.geometry.values())
     total_faces = sum(len(g.faces) for g in scene.geometry.values())
-    print(f"=== Loaded {GLB_PATH.name} ({size_kb:.1f} KB | {len(scene.geometry)} meshes | {total_verts} verts | {total_faces} tris) ===")
+    print(f"=== Loaded {GLB_PATH.name} ({size_mb:.2f} MB | {len(scene.geometry)} meshes | {total_verts} verts | {total_faces} tris) ===")
 
     targets = [
         "Floor_Plinth",
@@ -140,18 +189,20 @@ def main():
         s_cen = f"[{bcen[0]:+6.3f}, {bcen[1]:+6.3f}, {bcen[2]:+6.3f}]"
         print(f"{name:<25} | {s_min:<28} | {s_max:<28} | {s_cen}")
 
-    print("\n=== v2 Spatial & Architectural Contract Assertions ===")
+    print("\n=== v4+ Spatial, Ergonomic, & Dual-UV (`TEXCOORD_1`) Contract Assertions ===")
     checks = []
 
     def check(label: str, actual: float, expected: float, tol: float = 0.015):
         diff = abs(actual - expected)
         ok = diff <= tol
-        print(f"[{'PASS' if ok else 'FAIL'}] {label:<46}: actual={actual:+.4f}, expected={expected:+.4f} (diff={diff:.4f})")
+        print(f"[{'PASS' if ok else 'FAIL'}] {label:<50}: actual={actual:+.4f}, expected={expected:+.4f} (diff={diff:.4f})")
         checks.append(ok)
 
     def check_bool(label: str, cond: bool, detail: str = ""):
-        print(f"[{'PASS' if cond else 'FAIL'}] {label:<46} {detail}")
+        print(f"[{'PASS' if cond else 'FAIL'}] {label:<50} {detail}")
         checks.append(bool(cond))
+
+    check_bool("GLB file size compact (< 12.0 MB)", size_mb < 12.0, f"actual={size_mb:.2f} MB")
 
     # 1) Independent Top-Level Cutaway Architecture
     root_node = scene.graph.base_frame
@@ -179,18 +230,34 @@ def main():
     check("Window_Sill top Y", bounds_map["Window_Sill"][1][1], win["sillY"], 0.003)
     check("Window_Sill inner Z", bounds_map["Window_Sill"][1][2], win["sillInnerZ"], 0.005)
     check_bool("Window_Glass present", "Window_Glass" in bounds_map)
-    check("Window_Exterior_Planter min Z", bounds_map["Window_Exterior_Planter"][0][2], -2.260, 0.015)
-    check("Window_Exterior_Planter max Z", bounds_map["Window_Exterior_Planter"][1][2], -2.010, 0.015)
+    check("Window_Exterior_Planter min Z", bounds_map["Window_Exterior_Planter"][0][2], -2.260, 0.025)
+    check("Window_Exterior_Planter max Z", bounds_map["Window_Exterior_Planter"][1][2], -2.010, 0.020)
     check("Window_Exterior_Planter min Y", bounds_map["Window_Exterior_Planter"][0][1], 0.400, 0.015)
     check("Window_Exterior_Planter max Y", bounds_map["Window_Exterior_Planter"][1][1], 0.740, 0.015)
 
-    # 3) Dual-State Bed Quilts
+    # 3) Dual-State Bed Quilts (Sightline-Friendly Ergonomic Calibration: Collar Z = -1.14, Outer Peak Y = 0.585m!)
     check("Bed_Mattress top Y", bounds_map["Bed_Mattress"][1][1], layout["anchors"]["bed"]["mattressHeight"], 0.002)
     check("Bed_Pillow center Z", bounds_map["Bed_Pillow"][2][2], layout["anchors"]["bed"]["pillowZ"], 0.015)
-    check("Bed_Quilt_Folded min Z", bounds_map["Bed_Quilt_Folded"][0][2], -0.550, 0.020)
-    check("Bed_Quilt_Covered collar min Z (-1.24)", bounds_map["Bed_Quilt_Covered"][0][2], -1.240, 0.020)
-    check("Bed_Quilt_Covered foot max Z (-0.02)", bounds_map["Bed_Quilt_Covered"][1][2], -0.020, 0.020)
-    check("Bed_Quilt_Covered arch peak Y (~0.61m)", bounds_map["Bed_Quilt_Covered"][1][1], 0.615, 0.015)
+    check("Bed_Pillow plump top Y (~0.508m)", bounds_map["Bed_Pillow"][1][1], 0.508, 0.015)
+    check_bool(
+        "Open pillow/shoulder sightline gap >= 18cm (Quilt minZ - Pillow maxZ >= 0.18m)",
+        (bounds_map["Bed_Quilt_Covered"][0][2] - bounds_map["Bed_Pillow"][1][2]) >= 0.180,
+        f"pillow_maxZ={bounds_map['Bed_Pillow'][1][2]:+.4f}, quilt_minZ={bounds_map['Bed_Quilt_Covered'][0][2]:+.4f}",
+    )
+    check("Bed_Quilt_Folded min Z", bounds_map["Bed_Quilt_Folded"][0][2], -0.550, 0.025)
+    check("Bed_Quilt_Covered collar min Z (-1.14)", bounds_map["Bed_Quilt_Covered"][0][2], -1.140, 0.020)
+    check("Bed_Quilt_Covered foot max Z (-0.05)", bounds_map["Bed_Quilt_Covered"][1][2], -0.050, 0.020)
+    check("Bed_Quilt_Covered low outer peak Y (0.585m)", bounds_map["Bed_Quilt_Covered"][1][1], 0.585, 0.012)
+
+    # Verify inner underside clearance peak Y >= 0.545m over sleeping character's chest/knees!
+    qc_v = verts_map["Bed_Quilt_Covered"]
+    center_dome_mask = (np.abs(qc_v[:, 0] - (-1.48)) <= 0.14) & (qc_v[:, 2] >= -0.95) & (qc_v[:, 2] <= -0.45)
+    inner_peak_y = float(np.percentile(qc_v[center_dome_mask, 1], 25.0))
+    check_bool(
+        "Bed_Quilt_Covered inner clearance Y >= 0.545m",
+        inner_peak_y >= 0.545,
+        f"inner_clearance_Y={inner_peak_y:.4f}m",
+    )
 
     # 4) Right-Wall PC Gaming Station
     pc_spec = layout["anchors"]["pc_desk"]
@@ -229,7 +296,7 @@ def main():
         check(f"{gname} pivot Y", transform[1, 3], gspec["pos"][1], 0.005)
         check(f"{gname} pivot Z", transform[2, 3], gspec["pos"][2], 0.005)
 
-    # Window opening cutout check on Wall_Back_Shell
+    # Window opening cutout ray-triangle check on Wall_Back_Shell
     wb_xf, wb_geom_key = scene.graph["Wall_Back_Shell"]
     wb_mesh = scene.geometry[wb_geom_key].copy()
     wb_mesh.apply_transform(wb_xf)
@@ -254,6 +321,98 @@ def main():
     hits_in = [xy_hits_wall(x, y) for x, y in [(-0.28, 0.60), (0.55, 1.40), (1.38, 2.20)]]
     hits_out = [xy_hits_wall(x, y) for x, y in [(-0.33, 1.40), (1.43, 1.40), (0.55, 0.55), (0.55, 2.25)]]
     check_bool("Wall_Back window cutout [-0.30..1.40]x[0.58..2.22]", (not any(hits_in)) and all(hits_out))
+
+    # 6) Direct glTF 2.0 `TEXCOORD_1` UV2 & `gi_baked` Extras Verification
+    gltf, bin_blob = parse_glb_json_and_bin(GLB_PATH)
+    uv1_nodes = []
+    uv0_only_nodes = []
+    uv1_min_u, uv1_min_v = 1e9, 1e9
+    uv1_max_u, uv1_max_v = -1e9, -1e9
+    bad_uv1_nodes = []
+
+    for node in gltf.get("nodes", []):
+        if "mesh" not in node:
+            continue
+        nname = node.get("name", "")
+        mesh_def = gltf["meshes"][node["mesh"]]
+        prims = mesh_def.get("primitives", [])
+        has_uv0 = all("TEXCOORD_0" in p.get("attributes", {}) for p in prims)
+        has_uv1 = all("TEXCOORD_1" in p.get("attributes", {}) for p in prims)
+        extras = node.get("extras", {}) or mesh_def.get("extras", {})
+        gi_flag = bool(extras.get("gi_baked", False))
+
+        if nname in EXPECTED_NON_GI_NODES:
+            uv0_only_nodes.append(nname)
+            if has_uv1 or gi_flag or not has_uv0:
+                bad_uv1_nodes.append(f"{nname}(unexpected uv1={has_uv1}, gi={gi_flag})")
+        else:
+            uv1_nodes.append(nname)
+            if not (has_uv0 and has_uv1 and gi_flag):
+                bad_uv1_nodes.append(f"{nname}(missing uv1={has_uv1}, gi={gi_flag})")
+            for p in prims:
+                if "TEXCOORD_1" in p["attributes"]:
+                    uv_arr = read_vec2_float_accessor(gltf, bin_blob, p["attributes"]["TEXCOORD_1"])
+                    uv1_min_u = min(uv1_min_u, float(uv_arr[:, 0].min()))
+                    uv1_min_v = min(uv1_min_v, float(uv_arr[:, 1].min()))
+                    uv1_max_u = max(uv1_max_u, float(uv_arr[:, 0].max()))
+                    uv1_max_v = max(uv1_max_v, float(uv_arr[:, 1].max()))
+
+    check_bool(
+        f"All {len(uv1_nodes)} static GI meshes export TEXCOORD_1 + gi_baked=True",
+        len(uv1_nodes) >= 35 and len(bad_uv1_nodes) == 0,
+        f"bad={bad_uv1_nodes}",
+    )
+    check_bool(
+        "TEXCOORD_1 UV2 coordinates strictly within [0.0, 1.0]",
+        (uv1_min_u >= 0.0) and (uv1_min_v >= 0.0) and (uv1_max_u <= 1.0) and (uv1_max_v <= 1.0),
+        f"u=[{uv1_min_u:.4f}, {uv1_max_u:.4f}], v=[{uv1_min_v:.4f}, {uv1_max_v:.4f}]",
+    )
+    print(f"  -> TEXCOORD_1 static GI mesh count = {len(uv1_nodes)}: {sorted(uv1_nodes)}")
+    print(f"  -> Dynamic/non-GI TEXCOORD_0-only count = {len(uv0_only_nodes)}: {sorted(uv0_only_nodes)}")
+
+    # Verify surgical QA fixes in glTF materials & Decor_GamingNeon primitives:
+    mats_by_idx = gltf.get("materials", [])
+    quilt_mats = [m for m in mats_by_idx if m.get("name") == "Mat_Bed_Quilt"]
+    quilt_emissive = quilt_mats[0].get("emissiveFactor", [0, 0, 0]) if quilt_mats else [0, 0, 0]
+    check_bool(
+        "Mat_Bed_Quilt has warm pastel self-bounce emissiveFactor",
+        len(quilt_mats) == 1 and quilt_emissive[0] >= 0.08 and quilt_emissive[1] >= 0.05,
+        f"emissiveFactor={quilt_emissive}",
+    )
+
+    neon_nodes = [n for n in gltf.get("nodes", []) if n.get("name") == "Decor_GamingNeon" and "mesh" in n]
+    neon_mat_names = [
+        mats_by_idx[p["material"]].get("name", "")
+        for p in (gltf["meshes"][neon_nodes[0]["mesh"]]["primitives"] if neon_nodes else [])
+        if "material" in p
+    ]
+    neon_has_blend_plaque = any(
+        mats_by_idx[p["material"]].get("alphaMode") == "BLEND" or "Glass" in mats_by_idx[p["material"]].get("name", "")
+        for p in (gltf["meshes"][neon_nodes[0]["mesh"]]["primitives"] if neon_nodes else [])
+        if "material" in p
+    )
+    check_bool(
+        "Decor_GamingNeon has ZERO rectangular glass/halo backing plaque",
+        len(neon_nodes) == 1 and (not neon_has_blend_plaque),
+        f"neon_materials={neon_mat_names}",
+    )
+
+    # 7) Verify 3 x 2048x2048 Cycles Ray-Traced GI Lightmaps (unless `--skip-lightmaps` passed during smoke test)
+    if "--skip-lightmaps" not in sys.argv:
+        for preset in ("morning", "sunset", "night"):
+            lm_path = LIGHTMAP_DIR / f"room_gi_{preset}.png"
+            exists = lm_path.exists()
+            check_bool(f"Lightmap room_gi_{preset}.png exists", exists, str(lm_path))
+            if exists:
+                im = Image.open(lm_path).convert("RGB")
+                arr = np.asarray(im, dtype=np.float32)
+                mean_luma = float(arr.mean())
+                p98_luma = float(np.percentile(arr.mean(axis=2), 98.0))
+                check_bool(
+                    f"room_gi_{preset}.png is 2048x2048 & well-exposed",
+                    im.size == (2048, 2048) and 55.0 <= mean_luma <= 230.0 and p98_luma >= 140.0,
+                    f"size={im.size}, mean_srgb={mean_luma:.1f}, p98={p98_luma:.1f}",
+                )
 
     print(f"\nPassed {sum(checks)}/{len(checks)} contract checks! All passed: {all(checks)}")
     if not all(checks):

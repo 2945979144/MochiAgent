@@ -22,3 +22,4 @@ gateway/__pycache__/
 tools/pipeline_3d/raw/
 tools/pipeline_3d/renders/
 tools/pipeline_3d/env_textures/
+tools/pipeline_vrm/renders/
